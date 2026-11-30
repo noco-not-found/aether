@@ -78,32 +78,39 @@ function filterParams() {
 async function loadItems() {
   const mine = ++loadToken;
   const params = filterParams();
-
-  let all = [], offset = 0, total = 0;
-  for (;;) {
-    params.set("limit", "500");
-    params.set("offset", String(offset));
-    let page;
-    try { page = await api("/items?" + params); }
-    catch (e) {
-      if (e.status === 409 && params.get("mode") === "meaning") {   // models not downloaded: plain search still works
-        params.delete("mode"); state.noModels = true; renderBanner(); offset = 0; all = []; continue;
-      }
-      throw e;
-    }
-    if (mine !== loadToken) return;            // a newer search superseded this one
-    total = page.total;
-    all = all.concat(page.items);
-    offset += page.items.length;
-    if (page.items.length < 500 || all.length >= total) break;
+  const PAGE = 500;
+  const page = async (offset) => {
+    const p = new URLSearchParams(params);
+    p.set("limit", String(PAGE)); p.set("offset", String(offset));
+    return api("/items?" + p);
+  };
+  let first;
+  try { first = await page(0); }
+  catch (e) {
+    if (e.status === 409 && params.get("mode") === "meaning") {   // models not downloaded: plain search still works
+      params.delete("mode"); state.noModels = true; renderBanner(); first = await page(0);
+    } else throw e;
   }
-  state.items = all;
-  state.total = total;
-  byId.clear();
-  for (const it of all) byId.set(it.id, it);
-  for (const id of [...state.selected]) if (!byId.has(id)) state.selected.delete(id);
-  relayout();
-  renderChrome();
+  if (mine !== loadToken) return;              // a newer search superseded this one
+  const show = (all, total) => {
+    state.items = all;
+    state.total = total;
+    byId.clear();
+    for (const it of all) byId.set(it.id, it);
+    for (const id of [...state.selected]) if (!byId.has(id)) state.selected.delete(id);
+    relayout();
+    renderChrome();
+  };
+  // draw the first page at once, then fetch the rest in parallel (was: 6 requests one after another
+  // before anything showed, ~0.6 s at 3,000 items)
+  show(first.items, first.total);
+  if (first.items.length < PAGE || first.items.length >= first.total) return;
+  const offsets = [];
+  for (let o = PAGE; o < first.total; o += PAGE) offsets.push(o);
+  const rest = await Promise.all(offsets.map(page));
+  if (mine !== loadToken) return;
+  const seen = new Set();                      // a save landing between requests shifts the pages: no doubles
+  show(first.items.concat(...rest.map((r) => r.items)).filter((it) => !seen.has(it.id) && seen.add(it.id)), first.total);
 }
 
 async function loadFacets() {

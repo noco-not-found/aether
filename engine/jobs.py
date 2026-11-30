@@ -52,7 +52,11 @@ def _load_ocr():
         if importlib.util.find_spec("rapidocr"):
             from rapidocr import RapidOCR
 
-            engine = RapidOCR()
+            # The detector's default grows every picture until its SHORT side is 736 px. Capping the LONG
+            # side at 960 instead (PaddleOCR's own default) measured 35% faster on photos and 33% on
+            # text-heavy screenshots, reading as many words (text lines are read from the full picture).
+            # Silence its per-picture "no text found" warnings, which filled the log for every photo.
+            engine = RapidOCR(params={"Det.limit_type": "max", "Det.limit_side_len": 960, "Global.log_level": "error"})
 
             def run(path: str) -> str:
                 out = engine(path)
@@ -110,20 +114,41 @@ class JobWorker(threading.Thread):
         # Background mode (the packaged app with its window closed): captures are still stored, but OCR,
         # embeddings and topic work wait until a window is open again, and the models are unloaded.
         self.away = lambda: False
+        self.ui_open = lambda: False      # a window has been talking to the engine lately
         self._unloaded = False
+        self._warm = False
 
-    def _idle_work(self) -> bool:
-        """With no jobs queued: bring embeddings up to date, then refresh clusters if enough changed.
+    def _embed_work(self) -> bool:
+        """Bring meaning-search vectors up to date, BEFORE any queued OCR: embedding takes ~0.15 s an item,
+        OCR 0.3-3 s, so a burst of saves becomes searchable in seconds instead of after the whole OCR queue.
+        An item whose OCR later finds text is marked stale again and only its text is re-embedded.
         True means 'did something, look again right away'."""
         if self.semantic is None or time.time() < self._idle_pause_until:
             return False
         try:
-            if self.semantic.sync(16):
-                return True
-            if self.clusterer is not None:
-                self.clusterer.maybe_auto()
+            return bool(self.semantic.sync(16))
         except Exception:
             log.exception("embedding pass failed; pausing it for a minute")
+            self._idle_pause_until = time.time() + 60
+            return False
+
+    def _idle_work(self) -> bool:
+        """Nothing to embed and no jobs queued: warm up search for an open window, refresh clusters if enough changed."""
+        if time.time() < self._idle_pause_until:
+            return False
+        if not self._warm and self.semantic is not None and self.ui_open():
+            self._warm = True
+            try:
+                self.semantic.warm()
+            except Exception:
+                log.exception("warming up search failed")
+            return True
+        if self.clusterer is None:
+            return False
+        try:
+            self.clusterer.maybe_auto()
+        except Exception:
+            log.exception("topic refresh failed; pausing it for a minute")
             self._idle_pause_until = time.time() + 60
         return False
 
@@ -146,6 +171,7 @@ class JobWorker(threading.Thread):
             except Exception:
                 pass
         self._unloaded = True
+        self._warm = False
         log.info("background mode: models unloaded, heavy work paused")
 
     def wake(self) -> None:
@@ -185,6 +211,8 @@ class JobWorker(threading.Thread):
                 self._wake.clear()
                 continue
             self._unloaded = False
+            if self._embed_work():
+                continue
             job = self._claim()
             if job is None:
                 if self._idle_work():

@@ -19,7 +19,7 @@ from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
@@ -34,6 +34,12 @@ from .semantic import Semantic
 from .urls import canonicalize, detect_source
 
 UI_DIR = bundle_dir() / "ui"
+
+
+def fast_json(data) -> Response:
+    """For big plain-JSON answers (item lists, the graph): FastAPI's generic encoder walks every value in
+    Python first, 139 ms for a 3,000-item graph against 21 ms for json.dumps."""
+    return Response(json.dumps(data, separators=(",", ":"), ensure_ascii=False), media_type="application/json")
 AWAY_AFTER = 90          # seconds without the UI before background mode starts (packaged app only)
 MAX_FILES = 12
 MAX_FILE_BYTES = 30 * 1024 * 1024
@@ -126,8 +132,9 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
     clusterer = Clusterer(db, sem)
     worker = jobs.JobWorker(db, paths, sem, clusterer)
     fetch_state: dict = {"state": "idle", "log": [], "error": None}
-    presence = {"ui": time.time()}
+    presence = {"ui": time.time(), "seen": 0.0}      # seen: last request from an actual window (0 = none yet)
     worker.away = lambda: background_mode and time.time() - presence["ui"] > AWAY_AFTER
+    worker.ui_open = lambda: time.time() - presence["seen"] < AWAY_AFTER
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -150,7 +157,7 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
         if host not in ALLOWED_HOSTS:
             return JSONResponse({"detail": "bad host"}, status_code=403)
         if request.headers.get("x-aether-client") == "ui":      # a window is open: leave background mode
-            presence["ui"] = time.time()
+            presence["ui"] = presence["seen"] = time.time()
             if worker._unloaded:
                 worker.wake()
         response = await call_next(request)
@@ -295,10 +302,10 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
             if not sem.ready():
                 raise HTTPException(status_code=409, detail="models-missing")
             ranked = sem.search(q, 300)
-            return repo.list_items(db.conn(), tags=tag, source=source, type_=type, cluster=cluster,
-                                   limit=limit, offset=offset, only_ids=ranked)
-        return repo.list_items(db.conn(), q=q, tags=tag, source=source, type_=type, cluster=cluster,
-                               limit=limit, offset=offset, sort=sort)
+            return fast_json(repo.list_items(db.conn(), tags=tag, source=source, type_=type, cluster=cluster,
+                                             limit=limit, offset=offset, only_ids=ranked))
+        return fast_json(repo.list_items(db.conn(), q=q, tags=tag, source=source, type_=type, cluster=cluster,
+                                         limit=limit, offset=offset, sort=sort))
 
     @api.get("/graph")
     def graph(
@@ -321,8 +328,8 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
         else:
             res = repo.list_items(db.conn(), q=None if ranked is not None else q, tags=tag, source=source,
                                   type_=type, cluster=cluster, limit=graph_mod.MAX_NODES, only_ids=ranked)
-        return graph_mod.build(db.conn(), res["items"], res["total"], sem, k=k, visual=visual, use_tags=tag_links,
-                                z=z, link_tags=[repo.normalize_tag(t) or t for t in link_tag])
+        return fast_json(graph_mod.build(db.conn(), res["items"], res["total"], sem, k=k, visual=visual, use_tags=tag_links,
+                                         z=z, link_tags=[repo.normalize_tag(t) or t for t in link_tag]))
 
     @api.get("/items/{item_id}")
     def get_item(item_id: int):

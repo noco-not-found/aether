@@ -94,7 +94,9 @@
       this.linkFrom = -1; this.gone = new Set([...this.goneIds].map((id) => this.byId.get(id)).filter((i) => i !== undefined));
       this.refreshCategories();
       this.rebuild();
-      for (let i = 0; i < 90; i++) this.sim.tick();        // most of the way before the first paint, so it doesn't visibly explode
+      // most of the way before the first paint, so it doesn't visibly explode; capped at ~120 ms so opening
+      // a 3,000-item graph doesn't freeze the page (90 ticks took 0.5 s there), the rest settles on screen
+      for (let i = 0, t0 = performance.now(); i < 90 && performance.now() - t0 < 120; i++) this.sim.tick();
       this.fit(false);
       this.kick();
     }
@@ -505,10 +507,12 @@
         if (Math.abs(mx - x) <= s / 2 + 2 && Math.abs(my - y) <= s / 2 + 2) return i;
       }
       let best = -1, bd = 1e9;
+      const { k, x: cx, y: cy } = this.cam, thumbR = this.o.thumbs !== "never" && k >= 2.2 ? 16 : 0;
       for (const n of this.sim.nodes) {
+        const dx = n.x * k + cx - mx, dy = n.y * k + cy - my;
+        if (dx > 24 || dx < -24 || dy > 24 || dy < -24) continue;        // no node is bigger than this: skip the rest
         if (!this.shown(n.i)) continue;
-        const [x, y] = this.toScreen(n), dx = x - mx, dy = y - my, d2 = dx * dx + dy * dy;
-        const r = Math.max(this.radius(n) + 3, this.o.thumbs !== "never" && this.cam.k >= 2.2 ? 16 : 0);
+        const d2 = dx * dx + dy * dy, r = Math.max(this.radius(n) + 3, thumbR);
         if (d2 <= r * r && d2 < bd) { bd = d2; best = n.i; }
       }
       return best;
@@ -516,9 +520,13 @@
     /** The visible link under the pointer (within 6 px of its line), or null. */
     pickLink(mx, my) {
       let best = null, bd = 36;
+      const { k, x: cx, y: cy } = this.cam, nodes = this.sim.nodes;
       for (const l of this.vl) {
+        const A = nodes[l.a], B = nodes[l.b];
+        const x1 = A.x * k + cx, y1 = A.y * k + cy, x2 = B.x * k + cx, y2 = B.y * k + cy;
+        // outside the link's bounding box (plus 6 px): can't be within 6 px of it
+        if ((mx < x1 - 6 && mx < x2 - 6) || (mx > x1 + 6 && mx > x2 + 6) || (my < y1 - 6 && my < y2 - 6) || (my > y1 + 6 && my > y2 + 6)) continue;
         if (!this.shown(l.a) || !this.shown(l.b)) continue;
-        const [x1, y1] = this.toScreen(this.sim.nodes[l.a]), [x2, y2] = this.toScreen(this.sim.nodes[l.b]);
         const vx = x2 - x1, vy = y2 - y1, L = vx * vx + vy * vy || 1;
         const t = Math.max(0, Math.min(1, ((mx - x1) * vx + (my - y1) * vy) / L));
         const px = x1 + t * vx - mx, py = y1 + t * vy - my, d2 = px * px + py * py;
@@ -591,6 +599,11 @@
           }
           return;
         }
+        // hit-testing every node and link is the costly part: do it at most once per frame
+        this.hoverXY = [mx, my];
+        if (!this.hoverRaf) this.hoverRaf = requestAnimationFrame(() => { this.hoverRaf = 0; if (!this.drag && this.hoverXY) this.hoverAt(...this.hoverXY); });
+      });
+      this.hoverAt = (mx, my) => {
         const c = this.linkFrom < 0 && !this.pathMode ? this.corner(mx, my) : null;
         const i = c ? c.i : this.pick(mx, my);
         if (i !== this.hover) { this.hover = i; i >= 0 && !c ? this.showTip(i, mx, my) : this.hideTip(); this.kick(); }
@@ -599,7 +612,7 @@
         const hl = c || i >= 0 || this.linkFrom >= 0 ? null : this.pickLink(mx, my);
         if (hl !== this.hoverLink) { this.hoverLink = hl; this.kick(); }
         cv.style.cursor = c ? (c.sx === c.sy ? "nwse-resize" : "nesw-resize") : i >= 0 || hl ? "pointer" : "grab";
-      });
+      };
       cv.addEventListener("pointerup", () => {
         const dr = this.drag; this.drag = null;
         if (dr?.resize !== undefined) {

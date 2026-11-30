@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+import time
 from pathlib import Path
 
 import numpy as np
@@ -36,16 +37,30 @@ class OnnxEmbedder:
         self._lock = threading.Lock()
         self._sessions: dict[str, object] = {}
         self._tok: dict[str, object] = {}
+        self._meta: dict[str, tuple[float, object]] = {}
 
-    # ---- what is available
+    # ---- what is available. Asked on nearly every request and before every background job: each answer
+    # is ~10 file checks (26 ms on Windows), so it is remembered for a few seconds. A finished download is
+    # noticed within that time.
+    def _cached(self, key: str, fn, ttl: float = 5.0):
+        now = time.monotonic()
+        hit = self._meta.get(key)
+        if hit is None or now - hit[0] > ttl:
+            hit = (now, fn())
+            self._meta[key] = hit
+        return hit[1]
+
     def has_image(self) -> bool:
-        return M.present(self.paths, "clip")
+        return self._cached("clip", lambda: M.present(self.paths, "clip"))
 
     def has_text(self) -> bool:
-        return M.present(self.paths, "bge")
+        return self._cached("bge", lambda: M.present(self.paths, "bge"))
 
     def ids(self) -> dict[str, str]:
-        return {"image": M.model_id(self.paths, "clip"), "text": M.model_id(self.paths, "bge")}
+        return self._cached("ids", lambda: {"image": M.model_id(self.paths, "clip"), "text": M.model_id(self.paths, "bge")})
+
+    def loaded(self) -> bool:
+        return bool(self._sessions)
 
     def providers(self) -> list[str]:
         import onnxruntime as ort

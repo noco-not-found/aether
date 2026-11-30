@@ -148,8 +148,6 @@ your data**):
 Caveats: the thresholds were calibrated on that library, so expect to re-tune them (`TEXT_Z`, `IMAGE_P` in
 `engine/semantic.py`) once it meets your real, messier saves. bge-small is English only. The food-class labels in my test
 set turned out to be wrong, so food search numbers there are meaningless; I did not re-measure.
-## Measured (3,000 synthetic items, this machine, `tests/seed.py`)
-
 ### Graph view
 
 **Graph controls** (toolbar above the graph; settings are remembered between sessions):
@@ -185,15 +183,34 @@ topic, placed where the topic map put it and then relaxed by a force layout.
 | Without models | Only tag links are drawn; the info line says so. |
 | Cost | The layout tick is O(n) (repulsion uses a grid): ~7 ms per tick at 3,000 nodes in the unit test, and it stops by itself when settled, so an idle graph uses no CPU. Up to 3,000 items are drawn; beyond that the info line says it is showing the first 3,000. |
 
-| | |
-|---|---|
-| Capture (upload + thumbnail + index) | median 43 ms, p95 70 ms |
-| List all 3,000 cards | 340 ms |
-| Full-text search | ~22 ms |
-| Cards in the DOM at once | ~11–18 of 3,000 |
+## Measured (3,000 synthetic items, this laptop, 16 threads)
 
-Frame time while scrolling was **not** measured (the browser pane was hidden, which pauses animation frames).
-Measure it in a normal window with the Performance panel before quoting a number.
+Seeded with `tests/seed.py`, then timed against the running engine (median of 5 requests). "Before" is 1.0.2.
+
+| | Before | Now |
+|---|---|---|
+| Save 3,000 items, then read every image + compute every vector | ~38 min (estimated\*) | 17 min |
+| ...until all 3,000 are searchable by meaning | ~30 min (only after all OCR\*) | ~5 min |
+| OCR per picture (photo / text-heavy screenshot) | 456 ms / 4.2 s | 297 ms / 2.8 s |
+| List 500 cards | 72 ms | 18 ms |
+| Grid: first cards on screen | after all 6 pages | after the first page |
+| Keyword search | 51 ms | 37 ms |
+| Search by meaning (first one, window open a few seconds) | ~10 s | 0.17 s |
+| Search by meaning (after that) | 194 ms | 75 ms |
+| Related items / tag suggestions | 89 / 73 ms | 16 / 11 ms |
+| Graph data (3,000 items) | 1.3 s | 0.43 s |
+| Opening the graph (page frozen) | 0.53 s | 0.14 s |
+| Regroup topics (3,000 items, first run after start) | 57 s | 32 s |
+
+\*From a run stopped after 5 minutes (1,239 saved, 213 pictures read, 1 vector) plus the measured per-item costs.
+
+What changed: OCR caps the picture at 960 px instead of enlarging it (it read as many words on a test set
+of screenshots); vectors are computed before OCR instead of after the whole queue; images are embedded in
+batches; topic projection computes nearest neighbours once, exactly, instead of twice approximately (same
+topics on test data); graph links are computed in blocks on 4 threads (identical links); "have the vectors
+changed?" is answered from an index; big JSON answers skip FastAPI's encoder; search models are loaded
+while a window is open and the engine is idle (never in background mode); the graph hit-tests the mouse
+at most once per frame and caps its start-up layout at ~120 ms.
 
 ## Site support: what was actually verified
 
@@ -215,7 +232,7 @@ YouTube uses the privacy-enhanced embed. Offline, the original link is the fallb
 ## Tests
 
 ```bat
-.venv\Scripts\python -m pytest tests          :: 38 engine tests (Phase 2 ones use a fake embedder: no models needed)
+.venv\Scripts\python -m pytest tests          :: 40 engine tests (Phase 2 ones use a fake embedder: no models needed)
 cd tests\js && npm install && npm test        :: 28 JS tests (extractors + graph layout)
 .venv\Scripts\python tests\seed.py http://127.0.0.1:47821 <token> 3000    :: load test
 ```

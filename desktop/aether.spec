@@ -29,6 +29,8 @@ a = Analysis(
     excludes=["tkinter", "matplotlib", "pytest", "IPython", "notebook"],
     noarchive=False,
 )
+# OpenCV is only used by OCR to read pictures; its video plugin (FFmpeg, ~30 MB) is never loaded.
+a.binaries = [b for b in a.binaries if "opencv_videoio_ffmpeg" not in b[0]]
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Aether", console=False,
           icon=str(ROOT / "desktop" / "aether.ico"), upx=False)

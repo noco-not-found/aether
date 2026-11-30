@@ -358,3 +358,16 @@ def test_graph_controls_strictness_tag_choice_and_node_facts(client):
     strict = client.get("/api/graph", params={"z": 8, "k": 5, "visual": 1}).json()["similar"]
     assert len(strict) <= len(loose) and loose
     assert client.get("/api/graph", params={"z": 99}).status_code == 422
+
+
+def test_search_is_warmed_up_only_while_a_window_is_open(client):
+    add(client, 1, "Red one", color="red")
+    settle(client)
+    sem = client.app.state.semantic
+    time.sleep(2.5)
+    assert "vocab" not in sem._cache, "no window yet: nothing is preloaded"
+    client.get("/api/stats", headers={"X-Aether-Client": "ui"})      # a window says hello
+    end = time.time() + 10
+    while "vocab" not in sem._cache and time.time() < end:
+        time.sleep(0.1)
+    assert "vocab" in sem._cache, "with a window open, search is warmed up ahead of the first query"

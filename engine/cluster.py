@@ -49,6 +49,27 @@ def _tokens_doc(c, ids: list[int]) -> dict[int, str]:
     return {i: " ".join(p) for i, p in out.items()}
 
 
+def exact_knn(X: np.ndarray, k: int, step: int = 512) -> tuple[np.ndarray, np.ndarray]:
+    """Each row's k nearest rows by cosine distance (itself first), in UMAP's precomputed_knn format.
+    UMAP's own approximate search (NN-descent) took ~75% of a 3,000-item run, and it ran twice;
+    an exact search is a few matrix products (0.2 s) and can only be as good or better."""
+    n = len(X)
+    X = np.ascontiguousarray(X, dtype=np.float32)
+    idx = np.empty((n, k), dtype=np.int64)
+    dist = np.empty((n, k), dtype=np.float32)
+    for lo in range(0, n, step):
+        hi = min(n, lo + step)
+        S = X[lo:hi] @ X.T
+        S[np.arange(hi - lo), np.arange(lo, hi)] = 2.0          # itself always first
+        top = np.argpartition(-S, k - 1, axis=1)[:, :k]
+        s = np.take_along_axis(S, top, axis=1)
+        order = np.argsort(-s, axis=1)
+        idx[lo:hi] = np.take_along_axis(top, order, axis=1)
+        dist[lo:hi] = np.clip(1.0 - np.take_along_axis(s, order, axis=1), 0.0, 2.0)
+    dist[:, 0] = 0.0
+    return idx, dist
+
+
 def ctfidf_names(docs: dict[int, str], labels: dict[int, int]) -> dict[int, list[str]]:
     """Per cluster, the terms most characteristic of it (class-based TF-IDF): frequent in this
     cluster, rare in the others. A term must appear in at least two of the cluster's items, or it is
@@ -159,14 +180,19 @@ class Clusterer:
                 self.state = {"state": "idle", "error": None, "started": self.state["started"], "finished": int(time.time()),
                               "note": f"needs at least {MIN_ITEMS} embedded items (has {n})"}
                 return
+            import warnings
+
             import umap
             from sklearn.cluster import HDBSCAN
+            # we pass our own neighbours, so UMAP warns that .transform() (never used here) is unavailable
+            warnings.filterwarnings("ignore", message=r"precomputed_knn\[2\]", category=UserWarning)
             nn = min(15, n - 1)
+            knn = (*exact_knn(X, nn), None)             # found once, used by both projections (4x faster)
             Z = umap.UMAP(n_neighbors=nn, n_components=min(8, n - 2), min_dist=0.0, metric="cosine",
-                          random_state=42, n_jobs=1).fit_transform(X)
+                          random_state=42, n_jobs=1, precomputed_knn=knn).fit_transform(X)
             labels = HDBSCAN(min_cluster_size=max(3, int(0.4 * n ** 0.5)), min_samples=2, copy=True).fit_predict(Z)
             xy = umap.UMAP(n_neighbors=nn, n_components=2, min_dist=0.3, metric="cosine",
-                           random_state=42, n_jobs=1).fit_transform(X)
+                           random_state=42, n_jobs=1, precomputed_knn=knn).fit_transform(X)
 
             c = self.db.conn()
             docs = _tokens_doc(c, [int(i) for i in ids])

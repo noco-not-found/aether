@@ -45,6 +45,15 @@ class Semantic:
         self._cache: dict = {}
         self._lock = threading.Lock()
 
+    def warm(self) -> None:
+        """Load what a search by meaning needs (text models, vocabulary, vectors) ahead of the first search,
+        which otherwise waits ~8 s for it. Called while a window is open and nothing else is running."""
+        if not self.ready():
+            return
+        self.emb.text_vectors(["warm up"], query=True)
+        self.vocab_vectors()
+        self.blended(0.5)
+
     def unload(self) -> None:
         """Free models and cached vectors while nobody is looking (background mode)."""
         with self._lock:
@@ -110,12 +119,17 @@ class Semantic:
 
         tvec = self.emb.text_vectors([p for _, _, p in todo_t]) if todo_t else []
         ivec, ok_i = [], []
-        for item in todo_i:       # per file: one unreadable picture must not block the batch
-            try:
-                ivec.append(self.emb.image_vectors([self.paths.thumbs / item[2]])[0])
-                ok_i.append(item)
-            except Exception as e:
-                log.warning("image embedding skipped for item %s: %s", item[0], e)
+        try:                      # batched: ~25% faster than one picture at a time
+            ivec = list(self.emb.image_vectors([self.paths.thumbs / it[2] for it in todo_i])) if todo_i else []
+            ok_i = list(todo_i)
+        except Exception:
+            ivec, ok_i = [], []
+            for item in todo_i:   # then per file: one unreadable picture must not block the batch
+                try:
+                    ivec.append(self.emb.image_vectors([self.paths.thumbs / item[2]])[0])
+                    ok_i.append(item)
+                except Exception as e:
+                    log.warning("image embedding skipped for item %s: %s", item[0], e)
 
         sql = ("INSERT OR REPLACE INTO embeddings(item_id, kind, model, dim, vector, src_hash) "
                "SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM items WHERE id=?)")

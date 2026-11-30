@@ -169,4 +169,9 @@ class DB:
             c.execute("ALTER TABLE items ADD COLUMN embed_stale INTEGER NOT NULL DEFAULT 1")
         if not has("embeddings", "src_hash"):
             c.execute("ALTER TABLE embeddings ADD COLUMN src_hash TEXT")
+        # the job loop asks "anything to embed?" before every job: answer it without scanning every item
+        c.execute("CREATE INDEX IF NOT EXISTS idx_items_stale ON items(id) WHERE embed_stale>0")
+        # "have the vectors changed?" is asked before every search, related list and graph: answered from
+        # this small index instead of reading every vector row (21 ms at 3,000 items)
+        c.execute("CREATE INDEX IF NOT EXISTS idx_embeddings_kind_model ON embeddings(kind, model)")
         c.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
