@@ -24,10 +24,12 @@ export async function fetchTags() {
 }
 
 // files: [{blob, name}]; meta.asset_kinds / asset_srcs are parallel to files.
+// meta.target "case" sends it to the Case Board inbox instead (a separate, write-only drop box:
+// it works while the board is locked and answers nothing about what is already there).
 export async function postCapture(meta, files) {
   const { base, token } = await getConfig();
   const fd = new FormData();
   fd.append("meta", JSON.stringify(meta));
   for (const f of files) fd.append("files", f.blob, f.name);
-  return fetch(`${base}/api/capture`, { method: "POST", headers: { "X-Aether-Token": token }, body: fd });
+  return fetch(`${base}${meta.target === "case" ? "/api/case/inbox" : "/api/capture"}`, { method: "POST", headers: { "X-Aether-Token": token }, body: fd });
 }

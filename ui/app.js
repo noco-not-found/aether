@@ -972,6 +972,7 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault(); deleteLinks(gv.selectedLinks());
   }
   else if ((e.key === "t" || e.key === "T") && !typing() && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); cycleTheme(); }
+  else if ((e.key === "c" || e.key === "C") && !typing() && !e.ctrlKey && !e.metaKey && !e.altKey && !document.querySelector("dialog[open]")) { e.preventDefault(); location.href = "/case"; }
   else if ((e.key === "r" || e.key === "R") && !typing() && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); reload(); }
   else if ((e.key === "g" || e.key === "G" || e.key === "v" || e.key === "V") && !typing() && !e.ctrlKey && !e.metaKey && !e.altKey) {
     e.preventDefault(); setView(e.key.toLowerCase() === "v" ? "graph" : "grid");
@@ -1031,6 +1032,7 @@ document.addEventListener("visibilitychange", checkNew);
 // ------------------------------------------------------------------ setup
 $("tokenBox").textContent = TOKEN;
 $("setupBtn").onclick = () => $("setup").showModal();
+$("caseBtn").onclick = () => { location.href = "/case"; };
 
 // ------------------------------------------------------- the installed app
 // While this window is visible, tell the engine every 30 s; without it, the app's engine goes into

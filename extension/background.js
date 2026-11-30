@@ -31,6 +31,10 @@ function setupMenus() {
       ["aether-selection", "Save selection to Aether", ["selection"]],
       ["aether-link", "Save link to Aether", ["link"]],
       ["aether-page", "Save page to Aether", ["page"]],
+      ["case-image", "Save image to Case Board", ["image"]],
+      ["case-selection", "Save selection to Case Board", ["selection"]],
+      ["case-link", "Save link to Case Board", ["link"]],
+      ["case-page", "Save page to Case Board", ["page"]],
     ];
     for (const [id, title, contexts] of entries) chrome.contextMenus.create({ id, title, contexts });
   });
@@ -47,15 +51,17 @@ async function saveFromMenu(info, tab) {
   const x = await extractTab(tab);
   const sel = (info.selectionText || "").trim();
   const p = { ...x, tags: [], note: "", screenshot: false };
+  const toCase = String(info.menuItemId).startsWith("case-");
+  if (toCase) p.target = "case";
 
-  switch (info.menuItemId) {
+  switch (String(info.menuItemId).replace(/^case-/, "aether-")) {
     case "aether-image": {
       const group = info.srcUrl ? await upgradeImage(tab.id, info.srcUrl) : [];
       p.images = group.length ? [group] : [];
       p.text = sel; // an image save never drags the whole article along
       p.autoShot = false;
       if (info.srcUrl) await deepLink(p, tab, { src: info.srcUrl }); // Wikipedia: link to the spot, not the page
-      if (x.known_host && !x.adapter && group.length) {
+      if (x.known_host && !x.adapter && group.length && !toCase) {
         // A feed or timeline (X home, Pinterest board...): the page URL would merge every image
         // saved from it into one item, so the image becomes its own item and remembers the page.
         p.original_url = group[0];
@@ -82,7 +88,7 @@ async function saveFromMenu(info, tab) {
 
   if (!/^https?:\/\//i.test(p.original_url || "")) return toast(tab.id, "Aether can only save web pages.", "bad");
   const res = await handleSave({ tabId: tab.id, payload: p });
-  if (res.ok) toast(tab.id, res.duplicate ? "Already in Aether: updated" : "Saved to Aether", "ok");
+  if (res.ok) toast(tab.id, toCase ? "Saved to the Case Board inbox" : res.duplicate ? "Already in Aether: updated" : "Saved to Aether", "ok");
   else if (res.queued) toast(tab.id, "Aether is offline: queued, it will save when the engine starts", "warn");
   else toast(tab.id, res.error || "Save failed", "bad");
 }
@@ -136,6 +142,7 @@ async function handleSave({ tabId, payload: p }) {
     asset_srcs: srcs,
     captured_at: Math.floor(Date.now() / 1000),
   };
+  if (p.target === "case") meta.target = "case";
   return send(meta, files);
 }
 

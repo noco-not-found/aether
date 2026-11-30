@@ -24,6 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
 from . import __version__, desktop, jobs, models, repo
+from . import cases as cases_mod
 from . import graph as graph_mod
 from .cluster import Clusterer
 from .config import FROZEN, Paths, bundle_dir, default_port, default_root, load_token
@@ -170,7 +171,7 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
         CORSMiddleware,
         allow_origin_regex=r"^chrome-extension://[a-p]{32}$",
         allow_methods=["*"],
-        allow_headers=["X-Aether-Token", "Content-Type"],
+        allow_headers=["X-Aether-Token", "X-Case-Session", "Content-Type"],
     )
 
     def require_token(x_aether_token: Optional[str] = Header(default=None)) -> None:
@@ -501,12 +502,20 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
 
     app.include_router(public)
     app.include_router(api)
+    # Case Board: a separate mode with its own database and files (data/cases); nothing crosses over
+    case_router, app.state.cases, app.state.case_lock = cases_mod.make_router(paths.root / "cases", require_token)
+    app.include_router(case_router)
 
     # ------------------------------------------------------------ static / UI
     app.mount("/files/thumbs", StaticFiles(directory=paths.thumbs), name="thumbs")
     app.mount("/files/originals", StaticFiles(directory=paths.originals), name="originals")
     if UI_DIR.exists():
         app.mount("/ui", StaticFiles(directory=UI_DIR), name="ui")
+
+    @app.get("/case", response_class=HTMLResponse, include_in_schema=False)
+    def case_page():
+        html = (UI_DIR / "case.html").read_text(encoding="utf-8").replace("__AETHER_TOKEN__", token)
+        return HTMLResponse(html, headers={"Cache-Control": "no-store", "Content-Security-Policy": "frame-ancestors 'none'"})
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     def index():

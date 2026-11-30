@@ -183,6 +183,35 @@ topic, placed where the topic map put it and then relaxed by a force layout.
 | Without models | Only tag links are drawn; the info line says so. |
 | Cost | The layout tick is O(n) (repulsion uses a grid): ~7 ms per tick at 3,000 nodes in the unit test, and it stops by itself when settled, so an idle graph uses no CPU. Up to 3,000 items are drawn; beyond that the info line says it is showing the first 3,000. |
 
+## Case Board (a separate, PIN-locked mode)
+
+A space for connecting events by hand, through time. It shares **nothing** with the library: its own
+database (`<data>\cases\cases.db`), its own files, its own page (**Case Board** button or `C` in the app).
+
+| | |
+|---|---|
+| Lock | A 4-12 digit PIN, stored only as a salted scrypt hash. It locks the app, it does not encrypt the files. Auto-locks after 10 idle minutes (the engine forgets a session after 15); `L` locks now. 5 wrong PINs pause guessing for 30 s. **Forgot it:** quit Aether and delete `cases\pin.json`; your case files stay and you set a new PIN. |
+| Inbox | The extension's **Case Board** switch (popup) or *Save ... to Case Board* (right-click) drops pages here, even while the board is locked. The drop box is write-only: it says nothing about what is stored. **Find dates in this page** turns every date the page mentions into a draft event: every field prefilled and editable, the page linked as the source. Nothing is added until you press *Add event*. |
+| Events | Fuzzy dates are fine: `12 March 1998`, `12/03/1998` (day first), `early Feb 1998`, `spring 1997`, `Q4 1998`, `c. 1999`, `the 1990s`, `3-7 Sept 1998`, `between May and July 2001`. The box tells you how it read the date while you type. People, organizations, places, things, and kinds you add yourself. |
+| Threads | You draw them: select events (Shift/Ctrl+click), **Connect with a thread**, pick a kind (preceded, caused, funded, same people, covered up, contradicts, rhymes with), write the claim, how sure you are (hunch to confirmed) and the **evidence against**. Sources with a reliability grade attach to events and threads. |
+| Views | **Timeline** (lanes by person/thing, by case, or one lane; vague dates fade at the ends), **Board** (cards and red string on cork, with a play-through-time scrubber), **Who was where** (people x time grid). |
+| Tools | Only measure what you pick and never draw a thread: **Same window** (everything within N days of an event), **Lag finder** (how long after A does B tend to happen), **Coincidence meter** (shuffles B's dates 1,000+ times: how often is chance as tight), **Cycles** (week / month / quarter / year, corrected for testing several). |
+| Report | **Report .md** downloads the open case as Markdown: timeline, threads with evidence for and against, sources. |
+
+Measured with 3,000 events, 400 people/things and 300 threads (headless Chromium, software rendering):
+
+| | Before | Now |
+|---|---|---|
+| Loading the board (`/all`) | 90 ms | 39 ms |
+| Timeline redraw (zoom, pan, hover) | 146 ms, worst frame 183 ms | worst frame 17 ms (60 fps) |
+| Board zoom | worst frame 7.3 s | worst frame 33 ms |
+| Board pan / card drag / time scrubber | | 60 fps |
+| Typing in the filter | 194 ms per key | 8 ms |
+| Opening Tools | 235 ms | instant after the first time |
+| Coincidence meter, 1,000 shuffles (2,500 vs 500 events) | 377 ms | 73 ms (same numbers) |
+
+Only cards on screen exist as page elements; zoomed far out the board draws them on a canvas, like the graph.
+
 ## Measured (3,000 synthetic items, this laptop, 16 threads)
 
 Seeded with `tests/seed.py`, then timed against the running engine (median of 5 requests). "Before" is 1.0.2.
@@ -232,7 +261,7 @@ YouTube uses the privacy-enhanced embed. Offline, the original link is the fallb
 ## Tests
 
 ```bat
-.venv\Scripts\python -m pytest tests          :: 40 engine tests (Phase 2 ones use a fake embedder: no models needed)
+.venv\Scripts\python -m pytest tests          :: 62 engine tests (Phase 2 ones use a fake embedder: no models needed)
 cd tests\js && npm install && npm test        :: 28 JS tests (extractors + graph layout)
 .venv\Scripts\python tests\seed.py http://127.0.0.1:47821 <token> 3000    :: load test
 ```

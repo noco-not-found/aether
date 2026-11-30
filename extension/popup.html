@@ -17,6 +17,10 @@
   <section id="main" hidden>
     <div class="status"><span id="dot" class="dot"></span><span id="statusText">Checking engine…</span><span id="queued"></span><button id="cfgBtn" class="link">settings</button></div>
 
+    <div class="mode" role="group" aria-label="Save to">
+      <button type="button" id="modeLib" aria-pressed="true">Library</button><button type="button" id="modeCase" aria-pressed="false">Case Board</button>
+    </div>
+
     <div class="preview">
       <div class="pcol">
         <span id="source" class="badge"></span>
@@ -31,8 +35,10 @@
     </div>
     <div id="textInfo" class="info"></div>
 
-    <div id="chips" class="chips"></div>
-    <input id="tagInput" list="tagOptions" placeholder="Add tags, press Enter" autocomplete="off">
+    <div id="tagBox">
+      <div id="chips" class="chips"></div>
+      <input id="tagInput" list="tagOptions" placeholder="Add tags, press Enter" autocomplete="off">
+    </div>
     <datalist id="tagOptions"></datalist>
 
     <textarea id="note" placeholder="Note (optional)"></textarea>

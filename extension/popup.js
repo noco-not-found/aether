@@ -7,6 +7,19 @@ let extracted = null;
 let tabId = null;
 let options = []; // [{ group, thumb, label, selected }]
 const tags = [];
+let mode = "library"; // or "case": the separate, PIN-locked Case Board inbox
+
+function setMode(m) {
+  mode = m === "case" ? "case" : "library";
+  document.body.classList.toggle("case", mode === "case");
+  $("modeLib").setAttribute("aria-pressed", String(mode === "library"));
+  $("modeCase").setAttribute("aria-pressed", String(mode === "case"));
+  $("tagBox").hidden = mode === "case"; // the Case Board has no tags
+  $("save").textContent = mode === "case" ? "Save to Case Board inbox" : "Save to Aether";
+  chrome.storage.local.set({ mode });
+}
+$("modeLib").onclick = () => setMode("library");
+$("modeCase").onclick = () => setMode("case");
 
 function say(el, text, cls = "") { el.textContent = text; el.className = "msg " + cls; }
 
@@ -15,6 +28,7 @@ async function init() {
   if (!cfg.token) return showSetup(cfg);
 
   $("main").hidden = false;
+  setMode((await chrome.storage.local.get("mode")).mode);
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   tabId = tab.id;
 
@@ -185,7 +199,8 @@ async function save() {
     original_url,
     images,
     title,
-    tags,
+    tags: mode === "case" ? [] : tags,
+    target: mode === "case" ? "case" : undefined,
     note: $("note").value.trim(),
     screenshot: $("shot").checked,
     // if the user deliberately unticked every image, don't sneak a screenshot in
@@ -193,7 +208,7 @@ async function save() {
   };
   const res = await chrome.runtime.sendMessage({ type: "save", tabId, payload }).catch((e) => ({ ok: false, error: String(e) }));
   if (res?.ok) {
-    say($("msg"), res.duplicate ? (res.new_assets ? "Already saved; added new images." : "Already saved; updated.") : "Saved.", "ok");
+    say($("msg"), mode === "case" ? "Saved to the Case Board inbox." : res.duplicate ? (res.new_assets ? "Already saved; added new images." : "Already saved; updated.") : "Saved.", "ok");
     setTimeout(() => window.close(), 900);
   } else if (res?.queued) {
     say($("msg"), "Engine is offline. Saved to the queue; it will upload when Aether starts.", "warn");

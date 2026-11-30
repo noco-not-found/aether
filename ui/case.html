@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Case Board · Aether</title>
+  <script src="/ui/theme.js"></script>
+  <link rel="icon" href="/ui/icon.png">
+  <link rel="stylesheet" href="/ui/case.css">
+  <script>window.AETHER_TOKEN = "__AETHER_TOKEN__";</script>
+</head>
+<body>
+  <!-- ======================================================== lock screen -->
+  <main id="lock" class="lock" hidden>
+    <form id="lockForm" class="folder" autocomplete="off">
+      <div class="tab">Case Board</div>
+      <div class="stamp" aria-hidden="true">Confidential</div>
+      <h1 id="lockTitle">Enter your PIN</h1>
+      <p id="lockHelp" class="muted"></p>
+      <label class="pinrow"><span class="sr">PIN</span>
+        <input id="pin" type="password" inputmode="numeric" pattern="\d*" minlength="4" maxlength="12" autocomplete="off" required></label>
+      <label class="pinrow" id="pin2Row" hidden><span class="sr">Repeat PIN</span>
+        <input id="pin2" type="password" inputmode="numeric" pattern="\d*" minlength="4" maxlength="12" autocomplete="off" placeholder="Repeat the PIN"></label>
+      <div id="lockMsg" class="msg" role="alert"></div>
+      <button id="lockGo" type="submit">Open the case files</button>
+      <p class="small muted">Forgot it? Quit Aether and delete <code>cases\pin.json</code> in your data folder: your case files stay, and you set a new PIN.</p>
+      <a class="back" href="/">&larr; Back to the library</a>
+    </form>
+  </main>
+
+  <!-- =========================================================== the board -->
+  <div id="app" hidden>
+    <header class="top">
+      <div class="brand">Case Board</div>
+      <label class="casepick"><span class="sr">Case</span><select id="caseSel" aria-label="Case"></select></label>
+      <nav class="tabs" role="tablist" aria-label="Views">
+        <button role="tab" data-view="timeline" aria-selected="true">Timeline</button>
+        <button role="tab" data-view="board">Board</button>
+        <button role="tab" data-view="grid">Who was where</button>
+        <button role="tab" data-view="inbox">Inbox <b id="inboxN" class="count"></b></button>
+        <button role="tab" data-view="tools">Tools</button>
+      </nav>
+      <input id="filter" type="search" placeholder="Filter events ( / )" autocomplete="off" spellcheck="false">
+      <button id="newEvent">+ Event</button>
+      <button id="report" class="ghost" hidden title="Download this case as a Markdown report">Report .md</button>
+      <button id="lockBtn" class="ghost" title="Lock the Case Board (L)">Lock</button>
+      <a class="libbtn" href="/" title="Back to the library">Library</a>
+    </header>
+
+    <div class="layout">
+      <aside class="side">
+        <section>
+          <h3>Cases <button id="newCase" class="mini">+ New</button></h3>
+          <div id="caseList" class="list"></div>
+        </section>
+        <section>
+          <h3>People &amp; things</h3>
+          <input id="entFilter" type="search" placeholder="Find…" autocomplete="off">
+          <div id="entList" class="list"></div>
+        </section>
+        <section>
+          <h3>Kinds</h3>
+          <div id="kindList" class="kinds"></div>
+          <form id="kindForm" class="row"><input id="kindIn" placeholder="New kind, e.g. ship" maxlength="40"><button class="mini">Add</button></form>
+        </section>
+      </aside>
+
+      <main class="main">
+        <div id="hlBar" class="hlbar" hidden></div>
+        <section id="v-timeline" class="view" aria-label="Timeline">
+          <div class="vbar">
+            <span class="lbl">Lanes</span>
+            <div class="seg" role="radiogroup" aria-label="Lanes">
+              <button data-lanes="entity" aria-pressed="true">By person &amp; thing</button>
+              <button data-lanes="case" aria-pressed="false">By case</button>
+              <button data-lanes="single" aria-pressed="false">Single</button>
+            </div>
+            <button id="tlFit" class="ghost mini">Fit</button>
+            <span class="muted small">scroll to zoom · drag to pan · click an event · Shift/Ctrl+click to select several · double-click to add</span>
+          </div>
+          <div id="tlWrap" class="canvaswin"><canvas id="tl"></canvas><div id="tlTip" class="tip" hidden></div></div>
+        </section>
+
+        <section id="v-board" class="view" aria-label="Board" hidden>
+          <div class="vbar">
+            <button id="bdFit" class="ghost mini">Fit</button>
+            <button id="bdArrange" class="ghost mini" title="Lay the cards out by date again">Arrange by date</button>
+            <span class="muted small">drag cards · drag the cork to pan · scroll to zoom · Shift/Ctrl+click to select</span>
+          </div>
+          <div id="bdWrap" class="cork"><canvas id="bdStrings" class="strings"></canvas><div id="bdCards" class="cards"></div></div>
+          <div class="scrub">
+            <button id="bdPlay" class="mini" aria-label="Play through time">&#9654;</button>
+            <input id="bdTime" type="range" min="0" max="1000" value="1000" aria-label="Show events up to this date">
+            <span id="bdTimeLbl" class="stamp-sm">all</span>
+          </div>
+        </section>
+
+        <section id="v-grid" class="view" aria-label="Who was where" hidden>
+          <div class="vbar"><span class="muted small">How many events each person or thing appears in, over time. Click a cell to see them.</span></div>
+          <div id="gridWrap" class="gridwrap"></div>
+        </section>
+
+        <section id="v-inbox" class="view" aria-label="Inbox" hidden>
+          <div class="inbox">
+            <div class="inlist">
+              <div class="vbar"><label class="check"><input id="inDone" type="checkbox"> Show done</label></div>
+              <div id="inList" class="list"></div>
+            </div>
+            <div id="inItem" class="initem"><p class="empty">Pages you save with the browser extension's <b>Case Board</b> option land here, even while the board is locked.</p></div>
+          </div>
+        </section>
+
+        <section id="v-tools" class="view tools" aria-label="Tools" hidden>
+          <p class="muted small toolsnote">These only measure the events you choose. They never draw a thread for you.</p>
+          <div class="toolgrid">
+            <div class="win" id="tWindow">
+              <h3>Same window</h3>
+              <p class="small muted">Everything that happened within a few days of one event.</p>
+              <label>Event <select data-ev></select></label>
+              <label>Within &plusmn; <input type="number" data-days value="30" min="1" max="36500"> days</label>
+              <button data-run>Find</button><div class="out"></div>
+            </div>
+            <div class="win" id="tLag">
+              <h3>Lag finder</h3>
+              <p class="small muted">How long after each event in A the nearest event in B happens.</p>
+              <label>A <select data-ga></select></label><label>B <select data-gb></select></label>
+              <label>B happens <select data-dir><option value="after">after A</option><option value="before">before A</option><option value="either">either side</option></select></label>
+              <button data-run>Measure</button><div class="out"></div>
+            </div>
+            <div class="win" id="tCoin">
+              <h3>Coincidence meter</h3>
+              <p class="small muted">Shuffle B's dates at random, many times: how often is chance just as tight?</p>
+              <label>A <select data-ga></select></label><label>B <select data-gb></select></label>
+              <label>B within <input type="number" data-days value="30" min="1" max="36500"> days <select data-dir><option value="after">after A</option><option value="before">before A</option><option value="either">either side</option></select></label>
+              <label>Shuffles <select data-n><option>1000</option><option>5000</option><option>10000</option></select></label>
+              <button data-run>Test</button><div class="out"></div>
+            </div>
+            <div class="win" id="tCycle">
+              <h3>Cycles</h3>
+              <p class="small muted">Do these events fall at the same point of a week, month, quarter or year?</p>
+              <label>Events <select data-ga></select></label>
+              <label>Also test every <input type="number" data-days placeholder="e.g. 45" min="2" max="36500"> days</label>
+              <button data-run>Test</button><div class="out"></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <div id="selBar" class="selbar" hidden>
+      <span id="selN"></span>
+      <button id="selThread">Connect with a thread</button>
+      <select id="selCase" aria-label="Add the selected events to a case"></select>
+      <button id="selClear" class="ghost">Clear</button>
+    </div>
+    <aside id="drawer" class="drawer" hidden></aside>
+    <div id="toast" class="toast" role="status" hidden></div>
+  </div>
+
+  <script src="/ui/case-core.js"></script>
+  <script src="/ui/case-timeline.js"></script>
+  <script src="/ui/case-board.js"></script>
+  <script src="/ui/case-grid.js"></script>
+  <script src="/ui/case-inbox.js"></script>
+  <script src="/ui/case-tools.js"></script>
+  <script src="/ui/case-edit.js"></script>
+  <script src="/ui/case-main.js"></script>
+</body>
+</html>
