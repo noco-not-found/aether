@@ -1,7 +1,6 @@
 import { fetchTags, getConfig, health, setConfig } from "./api.js";
 import { extractTab } from "./extract_tab.js";
 import { mediaFor } from "./xmedia.js";
-import { mediaFor } from "./xmedia.js";
 
 const MAX_PICK = 8;
 const $ = (id) => document.getElementById(id);
