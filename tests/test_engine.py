@@ -347,3 +347,10 @@ def test_resaving_an_old_x_post_upgrades_its_poster(client):
     assert again.json()["id"] == first.json()["id"] and again.json()["new_assets"] == 0
     a = client.get(f"/api/items/{first.json()['id']}").json()["assets"]
     assert len(a) == 1 and (a[0]["kind"], a[0]["media_url"], a[0]["duration_ms"]) == ("video", vid, 9000)
+
+
+def test_card_says_video_when_the_video_is_not_the_first_picture(client):
+    vid = "https://video.twimg.com/amplify_video/3/vid/avc1/720x1280/c.mp4"
+    x_capture(client, ["image", "video"], [None, vid], [png((200, 10, 10)), png((10, 10, 10))], durations=[None, 15533])
+    card = client.get("/api/items").json()["items"][0]
+    assert (card["media"], card["duration_ms"], card["loop"]) == ("video", 15533, None)

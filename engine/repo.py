@@ -151,9 +151,9 @@ def _card(r: sqlite3.Row) -> dict:
         "w": r["tw"], "h": r["th"], "color": r["color"],
         "embed_provider": r["embed_provider"], "tags": [],
         # first picture: "video" (poster of an online video), "gif" (loops) or a plain picture
-        "media": r["media"] if r["media"] in ("video", "gif") else None,
-        "loop": f"/files/originals/{r['loop_path']}" if r["loop_path"] else None,
-        "duration_ms": r["duration_ms"],
+        "media": r["media"] if r["media"] in ("video", "gif") else ("video" if r["has_video"] else None),
+        "loop": f"/files/originals/{r['loop_path']}" if r["media"] == "gif" and r["loop_path"] else None,
+        "duration_ms": r["duration_ms"] if r["media"] == "video" else r["vid_ms"],
     }
 
 
@@ -208,7 +208,10 @@ def list_items(c: sqlite3.Connection, *, q=None, tags=(), source=None, type_=Non
     rows = c.execute(
         "SELECT i.id, i.title, i.source, i.type, i.author, i.original_url, i.created_at, "
 "i.embed_provider, substr(i.text, 1, 240) AS snippet, a.thumb, a.tw, a.th, a.color, "
-        "a.kind AS media, a.loop_path, a.duration_ms "
+        "a.kind AS media, a.loop_path, a.duration_ms, "
+        # a post can hold photos and a video: the card shows the first picture but says it has a video
+        "(SELECT duration_ms FROM assets v WHERE v.item_id=i.id AND v.kind='video' ORDER BY position, id LIMIT 1) AS vid_ms, "
+        "EXISTS(SELECT 1 FROM assets v WHERE v.item_id=i.id AND v.kind='video') AS has_video "
         f"FROM items i {joins} "
         "LEFT JOIN assets a ON a.id = (SELECT id FROM assets WHERE item_id=i.id ORDER BY position, id LIMIT 1) "
         f"{w} ORDER BY {order} LIMIT ? OFFSET ?",
