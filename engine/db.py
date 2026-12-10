@@ -110,6 +110,11 @@ CREATE TABLE IF NOT EXISTS links (
 CREATE INDEX IF NOT EXISTS idx_links_dst ON links(dst);
 -- Automatic links you deleted in the graph (similarity or shared-tag), so they stay gone.
 -- a < b (these links have no direction); tag = '' for similarity links.
+CREATE TABLE IF NOT EXISTS prefs (           -- small library-wide settings, e.g. hidden tags
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS hidden_links (
   a          INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
   b          INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,

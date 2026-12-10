@@ -120,7 +120,7 @@ async function loadFacets() {
   const srcs = Object.entries(stats.by_source), srcMax = Math.max(1, ...srcs.map(([, n]) => n)), tagMax = Math.max(1, ...tags.map((t) => t.count));
   $("sources").innerHTML = srcs.map(([s, n]) =>
     `<button data-source="${esc(s)}" class="${state.source === s ? "on" : ""}" style="--p:${n / srcMax}"><span>${esc(s)}</span><span class="n">${n}</span></button>`).join("");
-  $("tags").innerHTML = tags.slice(0, 80).map((t) =>
+  $("tags").innerHTML = tags.filter((t) => !t.hidden || state.tags.has(t.name)).slice(0, 80).map((t) =>
     `<button data-tag="${esc(t.name)}" class="${state.tags.has(t.name) ? "on" : ""}" style="--p:${t.count / tagMax}"><span>${esc(t.name)}</span><span class="n">${t.count}</span></button>`).join("");
 }
 
@@ -1079,7 +1079,35 @@ document.addEventListener("visibilitychange", checkNew);
 
 // ------------------------------------------------------------------ setup
 $("tokenBox").textContent = TOKEN;
-$("setupBtn").onclick = () => $("setup").showModal();
+$("setupBtn").onclick = () => { $("setup").showModal(); loadHiddenTags(); };
+
+// ---------------------------------------------------------- hidden tags
+let hiddenList = [];
+function drawHiddenTags() {
+  $("hiddenTags").innerHTML = hiddenList.map((t) =>
+    `<span class="chip">#${esc(t)} <button type="button" data-unhide="${esc(t)}" aria-label="Stop hiding ${esc(t)}">×</button></span>`).join("")
+    || '<span class="muted small">Nothing is hidden.</span>';
+}
+async function loadHiddenTags() {
+  try { hiddenList = (await api("/hidden-tags")).tags; } catch { return; }
+  drawHiddenTags();
+}
+async function saveHiddenTags(next) {
+  try { hiddenList = (await api("/hidden-tags", { method: "PUT", body: { tags: next } })).tags; }
+  catch (e) { toast(e.message); return; }
+  drawHiddenTags();
+  refresh();
+}
+$("hiddenTags").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-unhide]");
+  if (b) saveHiddenTags(hiddenList.filter((t) => t !== b.dataset.unhide));
+});
+$("hiddenForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const t = $("hiddenIn").value.trim().replace(/^#+/, "").toLowerCase();
+  $("hiddenIn").value = "";
+  if (t && !hiddenList.includes(t)) saveHiddenTags([...hiddenList, t]);
+});
 $("caseBtn").onclick = () => { location.href = "/case"; };
 
 // ------------------------------------------------------- the installed app

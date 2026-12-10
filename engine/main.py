@@ -92,6 +92,10 @@ class FetchBody(BaseModel):
     small: bool = False
 
 
+class HiddenTagsBody(BaseModel):
+    tags: list[str] = Field(default_factory=list, max_length=200)
+
+
 class AppSettings(BaseModel):
     start_at_login: bool
 
@@ -338,9 +342,9 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
                 raise HTTPException(status_code=409, detail="models-missing")
             ranked = sem.search(q, 300)
             return fast_json(repo.list_items(db.conn(), tags=tag, source=source, type_=type, cluster=cluster,
-                                             limit=limit, offset=offset, only_ids=ranked))
+                                             limit=limit, offset=offset, only_ids=ranked, hide=repo.hidden_tags(db.conn())))
         return fast_json(repo.list_items(db.conn(), q=q, tags=tag, source=source, type_=type, cluster=cluster,
-                                         limit=limit, offset=offset, sort=sort))
+                                         limit=limit, offset=offset, sort=sort, hide=repo.hidden_tags(db.conn())))
 
     @api.get("/graph")
     def graph(
@@ -362,7 +366,8 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
             res = {"items": [], "total": 0}
         else:
             res = repo.list_items(db.conn(), q=None if ranked is not None else q, tags=tag, source=source,
-                                  type_=type, cluster=cluster, limit=graph_mod.MAX_NODES, only_ids=ranked)
+                                  type_=type, cluster=cluster, limit=graph_mod.MAX_NODES, only_ids=ranked,
+                                  hide=repo.hidden_tags(db.conn()))
         return fast_json(graph_mod.build(db.conn(), res["items"], res["total"], sem, k=k, visual=visual, use_tags=tag_links,
                                          z=z, link_tags=[repo.normalize_tag(t) or t for t in link_tag]))
 
@@ -469,6 +474,15 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
     @api.get("/tags")
     def tags():
         return repo.list_tags(db.conn())
+
+    @api.get("/hidden-tags")
+    def get_hidden_tags():
+        return {"tags": repo.hidden_tags(db.conn())}
+
+    @api.put("/hidden-tags")
+    def put_hidden_tags(body: HiddenTagsBody):
+        with db.tx() as c:
+            return {"tags": repo.set_hidden_tags(c, body.tags)}
 
     @api.get("/stats")
     def stats():

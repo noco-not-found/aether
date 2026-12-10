@@ -1,6 +1,7 @@
 """All SQL lives here: items, assets, tags, full-text index."""
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 import time
@@ -74,11 +75,41 @@ def prune_tags(c: sqlite3.Connection) -> None:
 
 
 def list_tags(c: sqlite3.Connection) -> list[dict]:
+    hidden = set(hidden_tags(c))
     rows = c.execute(
         "SELECT t.name, COUNT(*) AS n FROM tags t JOIN item_tags it ON it.tag_id=t.id "
         "GROUP BY t.id ORDER BY n DESC, t.name"
     ).fetchall()
-    return [{"name": r["name"], "count": r["n"]} for r in rows]
+    return [{"name": r["name"], "count": r["n"], "hidden": r["name"] in hidden} for r in rows]
+
+
+# --------------------------------------------------------------- hidden tags
+# Items carrying one of these tags stay out of the grid and the graph unless that very tag is being
+# filtered on (#nsfw). Filtering on another tag they also have (#art) doesn't bring them back.
+DEFAULT_HIDDEN = ["truegoal", "nsfw"]
+MAX_HIDDEN = 50
+
+
+def hidden_tags(c: sqlite3.Connection) -> list[str]:
+    row = c.execute("SELECT value FROM prefs WHERE key='hidden_tags'").fetchone()
+    if row is None:
+        return list(DEFAULT_HIDDEN)
+    try:
+        return [n for n in json.loads(row[0]) if isinstance(n, str)]
+    except ValueError:
+        return list(DEFAULT_HIDDEN)
+
+
+def set_hidden_tags(c: sqlite3.Connection, names: Iterable[str]) -> list[str]:
+    out: list[str] = []
+    for n in names:
+        t = normalize_tag(n)
+        if t and t not in out:
+            out.append(t)
+    out = out[:MAX_HIDDEN]
+    c.execute("INSERT INTO prefs(key, value) VALUES ('hidden_tags', ?) "
+              "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (json.dumps(out),))
+    return out
 
 
 # ---------------------------------------------------------------- full text
@@ -158,9 +189,10 @@ def _card(r: sqlite3.Row) -> dict:
 
 
 def list_items(c: sqlite3.Connection, *, q=None, tags=(), source=None, type_=None,
-               limit=200, offset=0, sort="new", only_ids=None, cluster=None) -> dict:
+               limit=200, offset=0, sort="new", only_ids=None, cluster=None, hide=()) -> dict:
     """`only_ids` restricts to those items AND keeps that order (ranked results: search by meaning,
-    related items). `cluster` restricts to one cluster (0 = items that fit none)."""
+    related items). `cluster` restricts to one cluster (0 = items that fit none). `hide`: hidden tags;
+    items with any of them are left out, except for the ones among `tags` being filtered on."""
     joins, where, params = "", [], []
     ranked: list[int] = []
     if only_ids is not None:
@@ -194,6 +226,13 @@ def list_items(c: sqlite3.Connection, *, q=None, tags=(), source=None, type_=Non
             f"WHERE t.name IN ({ph}) GROUP BY it.item_id HAVING COUNT(DISTINCT t.id)=?)"
         )
         params += names + [len(names)]
+    keep_out = [h for h in hide if h not in names]
+    if keep_out:
+        where.append(
+            "i.id NOT IN (SELECT it.item_id FROM item_tags it JOIN tags t ON t.id=it.tag_id "
+            f"WHERE t.name IN ({','.join('?' * len(keep_out))}))"
+        )
+        params += keep_out
     w = (" WHERE " + " AND ".join(where)) if where else ""
 
     total = c.execute(f"SELECT COUNT(*) FROM items i {joins}{w}", params).fetchone()[0]

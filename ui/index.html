@@ -148,6 +148,11 @@
     </ol>
     <div class="tokenrow"><code id="tokenBox"></code><button id="copyToken">Copy</button></div>
     <p class="muted">The token never leaves this machine. It stops other websites from talking to your library.</p>
+    <h3>Hidden tags</h3>
+    <p class="muted small">Posts with these tags stay out of the grid, the graph and the tag list. Search the tag
+      (e.g. <code>#nsfw</code>) to see them. Searching another tag they have doesn't show them.</p>
+    <div id="hiddenTags" class="chips"></div>
+    <form id="hiddenForm" class="tokenrow"><input id="hiddenIn" list="taglist" placeholder="Add a tag to hide" maxlength="60" autocomplete="off"><button>Hide</button></form>
     <div id="appOpts" hidden>
       <h3>Aether app</h3>
       <label class="grow"><input type="checkbox" id="optLogin"> Keep saving in the background and start with Windows</label>

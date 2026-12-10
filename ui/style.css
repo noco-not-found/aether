@@ -481,3 +481,6 @@ dialog > #appOpts { margin-left: 0; margin-right: 0; }
   .layout { padding: 14px 12px 100px; }
   .brand { font-size: 18px; padding: 0 12px; }
 }
+#hiddenTags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; margin-bottom: 10px; }
+#hiddenForm { margin-bottom: 16px; }
+#hiddenForm input { flex: 1; min-width: 0; }

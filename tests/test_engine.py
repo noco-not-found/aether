@@ -354,3 +354,31 @@ def test_card_says_video_when_the_video_is_not_the_first_picture(client):
     x_capture(client, ["image", "video"], [None, vid], [png((200, 10, 10)), png((10, 10, 10))], durations=[None, 15533])
     card = client.get("/api/items").json()["items"][0]
     assert (card["media"], card["duration_ms"], card["loop"]) == ("video", 15533, None)
+
+
+# ------------------------------------------------------------ hidden tags
+def test_hidden_tags_stay_out_of_grid_graph_and_tag_list_until_searched(client):
+    plain = capture(client, url="https://a.example/1", title="plain one", tags=["art"]).json()["id"]
+    secret = capture(client, url="https://a.example/2", title="secret one", tags=["nsfw", "art"]).json()["id"]
+    goal = capture(client, url="https://a.example/3", title="goal one", tags=["TrueGoal"]).json()["id"]
+    ids = lambda r: {it["id"] for it in r.json()["items"]}
+    gids = lambda r: {n["id"] for n in r.json()["nodes"]}
+
+    assert client.get("/api/hidden-tags").json()["tags"] == ["truegoal", "nsfw"]   # the starting list
+    assert ids(client.get("/api/items")) == {plain}
+    assert client.get("/api/items").json()["total"] == 1
+    assert gids(client.get("/api/graph")) == {plain}
+    assert ids(client.get("/api/items", params={"tag": "art"})) == {plain}         # another tag doesn't reveal it
+    assert ids(client.get("/api/items", params={"q": "secret"})) == set()           # nor does plain text
+    assert ids(client.get("/api/items", params={"tag": "nsfw"})) == {secret}        # its own tag does
+    assert gids(client.get("/api/graph", params={"tag": "nsfw"})) == {secret}
+    assert ids(client.get("/api/items", params={"tag": "truegoal"})) == {goal}
+    tags = {t["name"]: t["hidden"] for t in client.get("/api/tags").json()}
+    assert tags["nsfw"] and tags["truegoal"] and not tags["art"]
+    assert client.get(f"/api/items/{secret}").status_code == 200                    # opening it directly still works
+
+    r = client.put("/api/hidden-tags", json={"tags": ["#Art", "nsfw", "nsfw", "  "]})
+    assert r.json()["tags"] == ["art", "nsfw"]                                       # cleaned up like any tag
+    assert ids(client.get("/api/items")) == {goal}
+    client.put("/api/hidden-tags", json={"tags": []})
+    assert ids(client.get("/api/items")) == {plain, secret, goal}
