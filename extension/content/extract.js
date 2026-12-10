@@ -13,7 +13,7 @@
 (() => {
   // Versioned so that a tab which still holds an older copy (after the extension is reloaded)
   // gets the new one instead of silently keeping the old behaviour.
-  const VERSION = 5;
+  const VERSION = 6;
   if (window.__aetherVersion === VERSION) return;
   window.__aetherVersion = VERSION;
 
@@ -26,6 +26,7 @@
   const clean = (s) => (s || "").replace(/[^\S\n]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
   const text = (el) => clean(el?.innerText || el?.textContent || "");
   const uniq = (a) => [...new Set(a.filter(Boolean))];
+  const uniqGroups = (gs) => { const seen = new Set(); return gs.filter((g) => g?.[0] && !seen.has(g[0]) && seen.add(g[0])); };
   const host = location.hostname.replace(/^www\./, "");
   const onHost = (d) => host === d || host.endsWith("." + d);
   const MAX_TEXT = 150000;
@@ -111,25 +112,37 @@
   }
 
   // ------------------------------------------------------------------- X
+  // X dropped its data-testid attributes (Dec 2026), so this keys on structure instead: the post is a
+  // top-level <article> (a quoted post is an <article> inside it, and is skipped), its text is its
+  // [lang] block, its author is the link to /handle. The old selectors stay as a fallback.
   function xcom() {
     const m = location.pathname.match(/^\/([^/]+)\/status\/(\d+)/);
     if (!m) return null;
     const [, handle, tid] = m;
-    const arts = [...document.querySelectorAll('article[data-testid="tweet"]')];
-    const art = arts.find((a) => a.querySelector(`a[href$="/status/${tid}"]`)) || arts[0];
-    if (!art) return null;
-    const body = text(art.querySelector('[data-testid="tweetText"]'));
-    const name = text(art.querySelector('[data-testid="User-Name"]')).split("\n")[0];
-    const images = [...art.querySelectorAll('[data-testid="tweetPhoto"] img')].map((img) => upgradeGroup(img.src));
-    const poster = art.querySelector("video[poster]")?.poster;
-    if (poster) images.push([poster]);
+    const top = [...document.querySelectorAll("article")].filter((a) => !a.parentElement?.closest("article"));
+    const own = (a, sel) => [...a.querySelectorAll(sel)].filter((e) => e.closest("article") === a);
+    const byAuthor = (a) => own(a, "a[href]").some((l) => (l.getAttribute("href") || "").toLowerCase() === `/${handle.toLowerCase()}`);
+    const art = top.find((a) => own(a, `a[href*="/status/${tid}"]`).length) || top.find(byAuthor) || top[0] || null;
+
+    // the page title reads: NAME on X: "TEXT" / X
+    const t = document.title.match(/^(?:\(\d+\)\s*)?(.*?) on X: [“"]([\s\S]*)[”"] \/ X$/);
+    let name = "", body = "", images = [];
+    if (art) {
+      name = own(art, "a[href]").filter((l) => (l.getAttribute("href") || "").toLowerCase() === `/${handle.toLowerCase()}`)
+        .map((l) => text(l)).find((s) => s && !s.startsWith("@")) || text(art.querySelector('[data-testid="User-Name"]')).split("\n")[0];
+      body = text(own(art, "[lang]")[0]) || text(art.querySelector('[data-testid="tweetText"]'));
+      images = own(art, "img").map((i) => i.currentSrc || i.src).filter((u) => /pbs\.twimg\.com\/media\//.test(u)).map(upgradeGroup);
+      for (const v of own(art, "video[poster]")) images.push([v.poster]);
+    }
+    name = name || t?.[1] || "";
+    body = body || clean(t?.[2] || "");
     return {
       original_url: `https://x.com/${handle}/status/${tid}`,
       type: "post",
       title: `${name || handle} (@${handle}): ${body.slice(0, 90)}`.trim(),
       author: `@${handle}`,
       text: body,
-      images,
+      images: uniqGroups(images),
       embed: { provider: "x", id: tid },
     };
   }

@@ -117,6 +117,38 @@ test("x.com: focal tweet, original-size image, handle and embed id", async () =>
   assert.match(r.images[0].at(-1), /name=small/);
 });
 
+test("x.com (Dec 2026 markup, no data-testid): own text, photo and video poster; quoted post skipped", async () => {
+  const r = await extract("https://x.com/m01upec0/status/2071877772847534111", `<html><head>
+    <title>もるぺこ on X: "waist routine" / X</title></head><body><main>
+    <article class="flex flex-col gap-1">
+      <a href="/m01upec0"><img src="https://pbs.twimg.com/profile_images/1/a.jpg"></a>
+      <a href="/m01upec0">もるぺこ</a><a href="/m01upec0">@m01upec0</a>
+      <div lang="ja">waist routine</div>
+      <a href="/m01upec0/status/2071877772847534111/photo/1"><img src="https://pbs.twimg.com/media/HMDJ?format=jpg&name=small"></a>
+      <video poster="https://pbs.twimg.com/amplify_video_thumb/207/img/sNt?format=jpg&name=medium" playsinline></video>
+      <article><a href="/yuza/status/2058">quoted</a><div lang="ja">someone else</div>
+        <img src="https://pbs.twimg.com/media/QUOTED?format=jpg&name=small"><video poster="https://pbs.twimg.com/amplify_video_thumb/999/img/q.jpg"></video></article>
+    </article>
+    <article><a href="/0x0217">reply</a><div lang="vi">a reply</div></article></main></body></html>`);
+  assert.equal(r.adapter, true);
+  assert.deepEqual(r.embed, { provider: "x", id: "2071877772847534111" });
+  assert.equal(r.author, "@m01upec0");
+  assert.equal(r.text, "waist routine");
+  assert.match(r.title, /^もるぺこ \(@m01upec0\): waist routine/);
+  assert.equal(r.images.length, 2);
+  assert.match(r.images[0][0], /media\/HMDJ.*name=orig/);
+  assert.match(r.images[1][0], /amplify_video_thumb\/207\//);
+  assert.ok(!JSON.stringify(r.images).includes("QUOTED") && !JSON.stringify(r.images).includes("/999/"));
+});
+
+test("x.com post not rendered yet: still an X post (id, name and text from the title)", async () => {
+  const r = await extract("https://x.com/jack/status/20", `<html><head><title>(3) jack on X: “just setting up my twttr” / X</title></head><body></body></html>`);
+  assert.equal(r.adapter, true);
+  assert.deepEqual(r.embed, { provider: "x", id: "20" });
+  assert.equal(r.text, "just setting up my twttr");
+  assert.equal(r.title, "jack (@jack): just setting up my twttr");
+});
+
 test("adapter miss (x.com home) falls through to the generic extractor and says so", async () => {
   const r = await extract("https://x.com/home", `<html><head><title>Home / X</title></head><body></body></html>`);
   assert.equal(r.title, "Home / X");
