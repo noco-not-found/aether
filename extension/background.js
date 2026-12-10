@@ -3,6 +3,7 @@
 import { getConfig, postCapture } from "./api.js";
 import * as queue from "./queue.js";
 import { extractTab, upgradeImage, locateInTab } from "./extract_tab.js";
+import { mediaFor, fetchLoop } from "./xmedia.js";
 
 const MAX_IMAGES = 8;
 const MAX_BYTES = 30 * 1024 * 1024;
@@ -128,7 +129,7 @@ async function toast(tabId, message, kind) {
 
 // ---------------------------------------------------------------- saving
 async function handleSave({ tabId, payload: p }) {
-  const { files, kinds, srcs } = await collectFiles(tabId, p);
+  const { files, kinds, srcs, media, durations } = await collectFiles(tabId, p);
   const meta = {
     original_url: p.original_url,
     type: p.type || "page",
@@ -140,6 +141,8 @@ async function handleSave({ tabId, payload: p }) {
     embed: p.embed || null,
     asset_kinds: kinds,
     asset_srcs: srcs,
+    asset_media: media,
+    asset_durations: durations,
     captured_at: Math.floor(Date.now() / 1000),
   };
   if (p.target === "case") meta.target = "case";
@@ -188,16 +191,23 @@ async function updateBadge() {
 
 // ---------------------------------------------------------------- images
 async function collectFiles(tabId, p) {
-  const files = [], kinds = [], srcs = [];
+  const files = [], kinds = [], srcs = [], media = [], durations = [];
+  const add = (blob, name, kind, src, mediaUrl = null, ms = null) => {
+    files.push({ blob, name }); kinds.push(kind); srcs.push(src); media.push(mediaUrl); durations.push(ms);
+  };
   for (const group of (p.images || []).slice(0, MAX_IMAGES)) {
+    const m = mediaFor(p.media, group);  // X: this picture is a video or GIF poster
     for (const url of group) {
       const blob = await fetchImage(tabId, url);
-      if (blob) {
-        files.push({ blob, name: `img${files.length}.${extFor(blob.type)}` });
-        kinds.push("image");
-        srcs.push(url);
-        break;
-      }
+      if (!blob) continue;
+      const name = `img${files.length}.${extFor(blob.type)}`;
+      if (m?.kind === "video") add(blob, name, "video", url, m.url, m.duration_ms);
+      else if (m?.kind === "gif") {
+        add(blob, name, "gif", url);
+        const loop = p.target === "case" ? null : await fetchLoop(m.url);  // the inbox keeps pictures only
+        if (loop) add(loop, `loop${files.length}.mp4`, "loop", m.url);
+      } else add(blob, name, "image", url);
+      break;
     }
   }
   // A screenshot is the safety net when image download failed. It is skipped when the user
@@ -207,12 +217,10 @@ async function collectFiles(tabId, p) {
     try {
       const tab = await chrome.tabs.get(tabId);
       const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 85 });
-      files.push({ blob: await (await fetch(dataUrl)).blob(), name: "screenshot.jpg" });
-      kinds.push("screenshot");
-      srcs.push("");
+      add(await (await fetch(dataUrl)).blob(), "screenshot.jpg", "screenshot", "");
     } catch (_e) { /* tab not capturable (e.g. not focused) */ }
   }
-  return { files, kinds, srcs };
+  return { files, kinds, srcs, media, durations };
 }
 
 const extFor = (type) => ({ "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" }[type] || "img");

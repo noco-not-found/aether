@@ -1,5 +1,7 @@
 import { fetchTags, getConfig, health, setConfig } from "./api.js";
 import { extractTab } from "./extract_tab.js";
+import { mediaFor } from "./xmedia.js";
+import { mediaFor } from "./xmedia.js";
 
 const MAX_PICK = 8;
 const $ = (id) => document.getElementById(id);
@@ -85,7 +87,11 @@ function renderPreview() {
 // pre-selected one (they share a URL) is merged into it instead of being listed twice.
 function buildOptions(x) {
   const out = [];
-  for (const g of x.images || []) out.push({ group: g, thumb: g[g.length - 1], label: "", selected: true });
+  for (const g of x.images || []) {
+    const m = mediaFor(x.media, g);  // X: video posters stream when played, GIFs loop like pictures
+    out.push({ group: g, thumb: g[g.length - 1], label: m ? (m.kind === "video" ? "Video (plays online)" : "GIF (loops)") : "",
+               media: m?.kind || "", selected: true });
+  }
   for (const c of x.candidates || []) {
     const same = out.find((o) => o.group.some((u) => c.group.includes(u)));
     if (same) {
@@ -119,6 +125,12 @@ function renderPicker() {
     tick.className = "tick";
     tick.textContent = "✓";
     b.append(img, tick);
+    if (o.media) {
+      const k = document.createElement("span");
+      k.className = "kind";
+      k.textContent = o.media === "video" ? "▶" : "GIF";
+      b.append(k);
+    }
     b.onclick = () => toggleOption(i, b);
     grid.append(b);
   });

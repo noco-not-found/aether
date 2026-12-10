@@ -302,3 +302,48 @@ def test_graph_links_can_be_selected_and_deleted_of_every_kind(client):
     assert client.post("/api/links/restore", json={"all": True}).json()["restored"] == 1
     assert client.get("/api/links/hidden").json()["count"] == 0
     assert client.post("/api/links/remove", json={"links": [{"kind": "bogus", "src": a, "dst": b}]}).status_code == 422
+
+
+# ------------------------------------------------------------ X videos and GIFs
+MP4 = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 200  # enough of an MP4 header for the check
+
+
+def x_capture(client, kinds, media, files, durations=None):
+    meta = {"original_url": "https://x.com/someone/status/2128823632432660674", "type": "post", "title": "A post",
+            "embed": {"provider": "x", "id": "2128823632432660674"},
+            "asset_kinds": kinds, "asset_srcs": ["https://pbs.twimg.com/x.jpg"] * len(kinds),
+            "asset_media": media, "asset_durations": durations or [None] * len(kinds)}
+    return client.post("/api/capture", data={"meta": json.dumps(meta)},
+                       files=[("files", (f"f{i}", b, "application/octet-stream")) for i, b in enumerate(files)])
+
+
+def test_x_video_keeps_a_stream_link_and_gif_keeps_its_loop(client):
+    vid = "https://video.twimg.com/amplify_video/1/vid/avc1/720x1280/a.mp4"
+    r = x_capture(client, ["video", "gif", "loop"], [vid, None, None], [png((10, 10, 10)), png((20, 200, 20)), MP4],
+                  durations=[25658, None, None])
+    assert r.status_code == 200, r.text
+    it = client.get(f"/api/items/{r.json()['id']}").json()
+    v, g = it["assets"]
+    assert (v["kind"], v["media_url"], v["duration_ms"], v["loop"]) == ("video", vid, 25658, None)
+    assert g["kind"] == "gif" and g["media_url"] is None and g["loop"].endswith(".mp4")
+    assert client.get(g["loop"]).content == MP4                       # served like any original
+    card = client.get("/api/items").json()["items"][0]
+    assert (card["media"], card["duration_ms"]) == ("video", 25658)    # the grid knows it's a video
+
+
+def test_x_video_rejects_foreign_stream_hosts_and_fake_loops(client):
+    r = x_capture(client, ["video", "gif", "loop"], ["https://evil.example/v.mp4", None, None],
+                  [png((10, 10, 10)), png((20, 200, 20)), b"<html>not a video</html>"])
+    a = client.get(f"/api/items/{r.json()['id']}").json()["assets"]
+    assert a[0]["kind"] == "image" and a[0]["media_url"] is None     # just the poster
+    assert a[1]["kind"] == "gif" and a[1]["loop"] is None            # poster kept, fake MP4 dropped
+
+
+def test_resaving_an_old_x_post_upgrades_its_poster(client):
+    poster = png((10, 10, 10))
+    first = x_capture(client, ["image"], [None], [poster])           # saved before videos were understood
+    vid = "https://video.twimg.com/ext_tw_video/2/pu/vid/1280x720/b.mp4"
+    again = x_capture(client, ["video"], [vid], [poster], durations=[9000])
+    assert again.json()["id"] == first.json()["id"] and again.json()["new_assets"] == 0
+    a = client.get(f"/api/items/{first.json()['id']}").json()["assets"]
+    assert len(a) == 1 and (a[0]["kind"], a[0]["media_url"], a[0]["duration_ms"]) == ("video", vid, 9000)

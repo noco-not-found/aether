@@ -1,4 +1,5 @@
 // Shared by the popup and the right-click menu: run the page extractor inside a tab.
+import { xMedia, mediaFor } from "./xmedia.js";
 
 export async function extractTab(tab) {
   try {
@@ -6,12 +7,25 @@ export async function extractTab(tab) {
     try { await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["lib/Readability.js"] }); } catch { /* optional */ }
     await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content/extract.js"] });
     const [{ result } = {}] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => window.__aetherExtract() });
-    if (result) return result;
+    if (result) {
+      if (result.embed?.provider === "x") await addXMedia(result);
+      return result;
+    }
   } catch (e) {
     console.warn("extract failed", e);
   }
   // chrome:// pages, the Web Store, PDF viewers etc. can't be scripted: save just the link
   return { original_url: tab.url, title: tab.title || tab.url, type: "page", text: "", text_source: "none", images: [], candidates: [], restricted: true };
+}
+
+// X: mark which pictures are video/GIF posters. A poster the page hadn't rendered yet is added, so the
+// popup offers it like any picture (and unticking it skips the video, as with any picture).
+async function addXMedia(r) {
+  const media = await xMedia(r.embed.id);
+  if (!media.length) return;
+  r.images = r.images || [];
+  for (const m of media) if (!r.images.some((g) => mediaFor([m], g))) r.images.push([m.poster]);
+  r.media = media;
 }
 
 // YouTube keeps the clean title/channel/description in the player's data, which only the page's own

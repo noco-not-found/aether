@@ -168,20 +168,34 @@ function render() {
   grid.appendChild(frag);
 }
 
+const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const fmtDur = (ms) => { const s = Math.floor(ms / 1000); return s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+// reduced motion: a GIF card plays while the pointer is on it
+grid.addEventListener("pointerover", (e) => { const v = e.target.closest(".card")?.querySelector("video.loop"); if (v && calm()) v.play().catch(() => {}); });
+grid.addEventListener("pointerout", (e) => { const v = e.target.closest(".card")?.querySelector("video.loop"); if (v && calm() && !v.closest(".card").contains(e.relatedTarget)) v.pause(); });
+
 function makeCard(it, L) {
   const el = document.createElement("div");
   el.className = "card" + (state.selected.has(it.id) ? " sel" : "");
   el.dataset.id = it.id;
   el.tabIndex = 0;
   el.style.cssText = `transform:translate(${L.x}px,${L.y}px);width:${L.w}px;height:${L.h}px`;
+  // a GIF loops like a moving picture (only cards near the screen exist, and the browser pauses the
+  // ones scrolled out of view); with reduced motion it waits for the pointer
+  const loop = it.media === "gif" && it.loop
+    ? `<video class="loop" src="${esc(it.loop)}" poster="${esc(it.thumb)}" muted loop playsinline preload="metadata" ${calm() ? "" : "autoplay"} draggable="false"></video>`
+    : "";
   const media = it.thumb
-    ? `<div class="thumb" style="height:${L.imgH}px;background:${esc(it.color || "#222")}"><img src="${esc(it.thumb)}" alt="" decoding="async" draggable="false">`
+    ? `<div class="thumb" style="height:${L.imgH}px;background:${esc(it.color || "#222")}">${loop || `<img src="${esc(it.thumb)}" alt="" decoding="async" draggable="false">`}`
     : `<div class="thumb" style="height:${TEXT_H}px"><div class="textcard">${esc(it.snippet || it.title || it.url)}</div>`;
+  const mark = it.media === "gif" ? '<span class="play gif">GIF</span>'
+    : it.type === "video" || it.media === "video"
+      ? `<span class="play${it.duration_ms ? " wide" : ""}" title="Video${it.media === "video" ? ": plays online" : ""}">▶${it.duration_ms ? ` ${fmtDur(it.duration_ms)}` : ""}</span>` : "";
   const when = new Date(it.created_at * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
   const chips = it.tags.filter((t) => t.origin !== "auto").slice(0, 3).map((t) => `<span class="chip">${esc(t.name)}</span>`).join("");
   el.innerHTML = `${media}
       <span class="badge">${esc(it.source)}</span>
-      ${it.type === "video" ? '<span class="play">▶</span>' : ""}
+      ${mark}
       <button class="pick" data-pick title="Select">✓</button></div>
     <div class="meta">
       <div class="title">${esc(it.title || it.url)}</div>
@@ -863,12 +877,12 @@ async function openDetail(id) {
     ${it.author ? `<div class="muted">${esc(it.author)}</div>` : ""}
     <div class="row">
       <a href="${esc(it.url)}" target="_blank" rel="noopener noreferrer"><button>Open original ↗</button></a>
-      ${hasEmbed ? '<button class="ghost" id="dPlay">▶ Play in app</button>' : ""}
+      ${hasEmbed ? `<button class="ghost" id="dPlay">${it.embed.provider === "x" ? "Show X post" : "▶ Play in app"}</button>` : ""}
       ${state.view === "graph" ? '<button class="ghost" id="dFocus" title="Show only this item and what is linked to it">Focus in graph</button>' : ""}
       <button class="danger" id="dDelete">Delete</button>
     </div>
     <div class="embed" id="dEmbed"></div>
-    ${it.assets.map((a) => `<img class="hero" src="${esc(a.url)}" alt="" loading="lazy" style="aspect-ratio:${a.w}/${a.h}">
+    ${it.assets.map((a, i) => `${assetHTML(a, i)}
         ${a.ocr_text ? `<div class="ocr"><b>Text in image:</b> ${esc(a.ocr_text.slice(0, 400))}</div>` : ""}`).join("")}
     ${it.text ? `<div class="body">${esc(it.text.slice(0, 20000))}</div>` : ""}
     ${it.cluster ? `<div class="topicrow"><span class="muted">Topic</span> <button class="chip linkchip" data-gotopic="${it.cluster.id}" title="Show everything in this topic">${esc(it.cluster.name)}</button></div>` : ""}
@@ -944,10 +958,44 @@ async function openDetail(id) {
     closeDetail();
     refresh();
   };
+  d.querySelectorAll("[data-vplay]").forEach((b) => b.onclick = () => playVideo(b, it.assets[Number(b.dataset.vplay)], it.url));
   if (hasEmbed) $("dPlay").onclick = () => {
     $("dEmbed").innerHTML = embedHTML(it.embed, it.url);
     if (it.embed.provider === "x") mountXEmbed(it.embed.id);
   };
+}
+
+// One picture in the item window: a plain picture, a GIF that loops, or the poster of an online video.
+function assetHTML(a, i) {
+  const ratio = `aspect-ratio:${a.w}/${a.h}`;
+  if (a.kind === "gif" && a.loop)
+    return `<video class="hero" src="${esc(a.loop)}" poster="${esc(a.url)}" muted loop playsinline ${calm() ? "controls" : "autoplay"} style="${ratio}"></video>`;
+  if (a.kind === "video" && a.media_url)
+    return `<button class="vposter" data-vplay="${i}" style="${ratio}" title="Play (streams from X, needs internet)">
+      <img src="${esc(a.url)}" alt="" loading="lazy"><span class="bigplay">▶</span>
+      <span class="vinfo">${a.duration_ms ? fmtDur(a.duration_ms) + " · " : ""}plays online</span></button>`;
+  return `<img class="hero" src="${esc(a.url)}" alt="" loading="lazy" style="${ratio}">`;
+}
+
+// Stream an X video in place of its poster. It plays inside a tiny frame that sends no referrer:
+// X's video server refuses requests that say they come from 127.0.0.1, and YouTube's player needs the
+// referrer the rest of the app sends, so the rule is set only here.
+function playVideo(btn, a, url) {
+  if (!navigator.onLine) {
+    btn.querySelector(".vinfo").textContent = "You're offline: this video plays from X once you're connected";
+    return;
+  }
+  const f = document.createElement("iframe");
+  f.className = "vplayer";
+  f.style.aspectRatio = `${a.w}/${a.h}`;
+  f.allow = "autoplay; fullscreen; picture-in-picture";
+  f.allowFullscreen = true;
+  f.title = "Video";
+  f.srcdoc = `<!doctype html><meta name="referrer" content="no-referrer"><style>html,body{margin:0;height:100%;background:#000}
+    video{width:100%;height:100%;object-fit:contain;display:block}p{color:#ddd;font:14px/1.5 system-ui,sans-serif;padding:16px;margin:0}a{color:#9cf}</style>
+    <video src="${esc(a.media_url)}" poster="${esc(location.origin + a.url)}" controls autoplay playsinline></video>
+    <script>document.querySelector("video").onerror=()=>{document.body.innerHTML='<p>This video can\u2019t be played here. It may have been deleted, or you may be offline.<br><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open the post on X</a></p>'}<\/script>`;
+  btn.replaceWith(f);
 }
 
 function closeDetail() { state.openId = null; gv?.setOpen(null); $("detail").hidden = true; $("detail").innerHTML = ""; }

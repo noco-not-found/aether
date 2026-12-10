@@ -249,7 +249,8 @@ at most once per frame and caps its start-up layout at ~120 ms.
 | Tumblr | Fixture-tested only. Tumblr sits behind a bot check, so its real markup couldn't be inspected; the extractor is deliberately conservative (see table above). If it still grabs junk, send me the post's saved HTML. |
 | Blogs / generic | Readability + `og:` fallback, covered by fixture tests. Not yet tried on many real blogs. |
 | YouTube | Works in daily use. Description comes from the player data (verified on a live page); if that is unavailable the page's description box is used, which YouTube only renders in full once expanded. |
-| X, Instagram, Pinterest | Logic covered by **fixture tests** only (X currently ends up as a screenshot). The selectors are my best reading of each site's DOM and **have not been run against the live sites** (they need a login). Expect to adjust selectors. |
+| X videos and GIFs | Verified against live posts. The extension asks the public endpoint X's own embeds use (`cdn.syndication.twimg.com`, no login) which pictures are videos or GIFs. **Videos are not downloaded**: Aether keeps the poster (▶ badge with the length) and streams the MP4 from `video.twimg.com` when you press play, inside a frame that sends no referrer (X refuses requests from 127.0.0.1). **GIFs** (X sends small silent MP4s) are downloaded and loop like pictures, offline too. Posts only logged-in users can see (protected, age-restricted) don't answer, so they save as a plain poster. Saving an older X post again upgrades its poster. |
+| X, Instagram, Pinterest | Logic covered by **fixture tests** only. The selectors are my best reading of each site's DOM and **have not been run against the live sites** (they need a login). Expect to adjust selectors. |
 
 When one breaks: save the page's HTML into a fixture in `tests/js/extract.test.mjs`, fix the selector in
 `extension/content/extract.js`, run `npm test` in `tests/js`. If DOM extraction finds no image, the

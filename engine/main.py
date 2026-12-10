@@ -45,6 +45,8 @@ AWAY_AFTER = 90          # seconds without the UI before background mode starts 
 MAX_FILES = 12
 MAX_FILE_BYTES = 30 * 1024 * 1024
 MIN_PIXELS = 50 * 50  # drops tracking pixels and icons
+MAX_LOOP_BYTES = 15 * 1024 * 1024  # X GIFs are small MP4s; anything bigger is not a GIF
+VIDEO_HOSTS = ("https://video.twimg.com/",)  # streamed on demand, never downloaded
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
 
 
@@ -64,6 +66,10 @@ class CaptureMeta(BaseModel):
     embed: Optional[Embed] = None
     asset_kinds: list[str] = Field(default_factory=list)
     asset_srcs: list[str] = Field(default_factory=list)
+    # parallel to the files: for a "video" poster, where the video streams from; for a "gif" poster,
+    # unused (its MP4 comes as the next file, kind "loop"); durations in ms for videos
+    asset_media: list[Optional[str]] = Field(default_factory=list)
+    asset_durations: list[Optional[int]] = Field(default_factory=list)
     captured_at: Optional[int] = None
 
 
@@ -236,8 +242,16 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
         canon = canonicalize(m.original_url)
         source = detect_source(m.original_url)
 
-        processed, seen = [], set()
+        at = lambda lst, i: lst[i] if i < len(lst) else None
+        processed, seen, by_file = [], set(), {}
         for idx, f in enumerate((files or [])[:MAX_FILES]):
+            kind = at(m.asset_kinds, idx) or "image"
+            if kind == "loop":  # the MP4 of the GIF poster sent just before it
+                data = f.file.read(MAX_LOOP_BYTES + 1)
+                owner = by_file.get(idx - 1)
+                if owner and owner["kind"] == "gif" and len(data) <= MAX_LOOP_BYTES and data[4:8] == b"ftyp":
+                    owner["loop"] = data
+                continue
             data = f.file.read(MAX_FILE_BYTES + 1)
             if len(data) > MAX_FILE_BYTES:
                 continue
@@ -245,9 +259,16 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
             if pi is None or pi.w * pi.h < MIN_PIXELS or pi.sha256 in seen:
                 continue
             seen.add(pi.sha256)
-            kind = m.asset_kinds[idx] if idx < len(m.asset_kinds) else "image"
-            src = m.asset_srcs[idx] if idx < len(m.asset_srcs) else None
-            processed.append((pi, "screenshot" if kind == "screenshot" else "image", src))
+            media = at(m.asset_media, idx)
+            if kind == "video" and not (media and media.startswith(VIDEO_HOSTS)):
+                kind = "image"  # a video we can't play is just its poster
+            entry = {
+                "pi": pi, "kind": kind if kind in ("screenshot", "video", "gif") else "image",
+                "src": at(m.asset_srcs, idx), "media": media if kind == "video" else None,
+                "duration": at(m.asset_durations, idx) if kind == "video" else None, "loop": None,
+            }
+            processed.append(entry)
+            by_file[idx] = entry
 
         new_assets = 0
         with db.tx() as c:
@@ -261,11 +282,23 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
             position = c.execute(
                 "SELECT COALESCE(MAX(position) + 1, 0) FROM assets WHERE item_id=?", (item_id,)
             ).fetchone()[0]
-            for pi, kind, src in processed:
+            for e in processed:
+                pi, kind, src = e["pi"], e["kind"], e["src"]
+                name = pi.sha256[:20]
+                loop_rel = None
+                if e["loop"]:
+                    loop_rel = f"{item_id}/{name}.mp4"
+                    (paths.originals / str(item_id)).mkdir(parents=True, exist_ok=True)
+                    (paths.originals / loop_rel).write_bytes(e["loop"])
                 if pi.sha256 in have:
+                    # saved before as a plain picture (e.g. an X video poster before 1.0.4): upgrade it
+                    if kind in ("video", "gif"):
+                        c.execute(
+                            "UPDATE assets SET kind=?, media_url=COALESCE(?, media_url), duration_ms=COALESCE(?, duration_ms), "
+                            "loop_path=COALESCE(?, loop_path) WHERE item_id=? AND sha256=?",
+                            (kind, e["media"], e["duration"], loop_rel, item_id, pi.sha256))
                     continue
                 have.add(pi.sha256)
-                name = pi.sha256[:20]
                 rel = f"{item_id}/{name}.{pi.ext}"
                 thumb = f"{item_id}_{name}.webp"
                 (paths.originals / str(item_id)).mkdir(parents=True, exist_ok=True)
@@ -273,8 +306,9 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
                 (paths.thumbs / thumb).write_bytes(pi.thumb)
                 cur = c.execute(
                     "INSERT INTO assets(item_id, kind, path, thumb, w, h, tw, th, color, sha256, phash, "
-                    "src_url, position) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    (item_id, kind, rel, thumb, pi.w, pi.h, pi.tw, pi.th, pi.color, pi.sha256, pi.phash, src, position),
+                    "src_url, position, media_url, loop_path, duration_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (item_id, kind, rel, thumb, pi.w, pi.h, pi.tw, pi.th, pi.color, pi.sha256, pi.phash, src, position,
+                     e["media"], loop_rel, e["duration"]),
                 )
                 position += 1
                 new_assets += 1

@@ -27,6 +27,7 @@ button.link { width: auto; margin: 0 0 0 auto; padding: 0; background: none; col
 .opt[aria-pressed="true"] { border-color: var(--accent); }
 .opt .tick { position: absolute; right: 4px; top: 4px; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: var(--ink); font-size: 12px; place-items: center; display: none; }
 .opt[aria-pressed="true"] .tick { display: grid; }
+.opt .kind { position: absolute; left: 4px; bottom: 4px; padding: 1px 6px; border-radius: 4px; background: rgba(0, 0, 0, .72); color: #fff; font: 700 11px/1.5 system-ui, sans-serif; }
 .info { color: var(--muted); font-size: 12px; margin-top: 8px; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }

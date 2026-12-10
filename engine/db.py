@@ -30,7 +30,7 @@ CREATE INDEX IF NOT EXISTS idx_items_source  ON items(source);
 CREATE TABLE IF NOT EXISTS assets (
   id        INTEGER PRIMARY KEY,
   item_id   INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
-  kind      TEXT NOT NULL DEFAULT 'image',   -- image, screenshot
+  kind      TEXT NOT NULL DEFAULT 'image',   -- image, screenshot, video (poster of an online video), gif
   path      TEXT NOT NULL,                   -- relative to storage/originals
   thumb     TEXT NOT NULL,                   -- file name in storage/thumbs
   w INTEGER, h INTEGER,                      -- original size
@@ -41,6 +41,9 @@ CREATE TABLE IF NOT EXISTS assets (
   src_url   TEXT,
   ocr_text  TEXT,
   position  INTEGER NOT NULL DEFAULT 0,
+  media_url   TEXT,                          -- video: where it streams from (never downloaded)
+  loop_path   TEXT,                          -- gif: the small looping MP4, relative to storage/originals
+  duration_ms INTEGER,                       -- video length, for the card badge
   UNIQUE(item_id, sha256)
 );
 CREATE INDEX IF NOT EXISTS idx_assets_item ON assets(item_id, position);
@@ -169,6 +172,9 @@ class DB:
             c.execute("ALTER TABLE items ADD COLUMN embed_stale INTEGER NOT NULL DEFAULT 1")
         if not has("embeddings", "src_hash"):
             c.execute("ALTER TABLE embeddings ADD COLUMN src_hash TEXT")
+        for col, typ in (("media_url", "TEXT"), ("loop_path", "TEXT"), ("duration_ms", "INTEGER")):
+            if not has("assets", col):  # 1.0.4: X videos (stream link) and GIFs (looping file)
+                c.execute(f"ALTER TABLE assets ADD COLUMN {col} {typ}")
         # the job loop asks "anything to embed?" before every job: answer it without scanning every item
         c.execute("CREATE INDEX IF NOT EXISTS idx_items_stale ON items(id) WHERE embed_stale>0")
         # "have the vectors changed?" is asked before every search, related list and graph: answered from
