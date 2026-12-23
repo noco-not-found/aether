@@ -189,6 +189,8 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
             # file names are content hashes, so they never change
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
             response.headers["X-Content-Type-Options"] = "nosniff"   # a .txt is text, whatever is inside
+        elif request.url.path.startswith("/ui/"):
+            response.headers["Cache-Control"] = "no-cache"     # keep it, but ask if it changed before using it
         return response
 
     app.add_middleware(
@@ -590,23 +592,29 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
     app.mount("/files/thumbs", StaticFiles(directory=paths.thumbs), name="thumbs")
     app.mount("/files/originals", OwnFiles(directory=paths.originals), name="originals")
     if UI_DIR.exists():
+        app.mount(f"/ui/{__version__}", StaticFiles(directory=UI_DIR), name="ui-versioned")
         app.mount("/ui", StaticFiles(directory=UI_DIR), name="ui")
+
+    def page(name: str) -> str:
+        """A page whose scripts and styles have this version in their address: after an update the window
+        can never run last version's cached script under this version's buttons."""
+        html = (UI_DIR / name).read_text(encoding="utf-8").replace("__AETHER_TOKEN__", token)
+        return html.replace('="/ui/', f'="/ui/{__version__}/')
 
     @app.get("/case", response_class=HTMLResponse, include_in_schema=False)
     def case_page():
-        html = (UI_DIR / "case.html").read_text(encoding="utf-8").replace("__AETHER_TOKEN__", token)
+        html = page("case.html")
         return HTMLResponse(html, headers={"Cache-Control": "no-store", "Content-Security-Policy": "frame-ancestors 'none'"})
 
     @app.get("/boards", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/boards/{board_id}", response_class=HTMLResponse, include_in_schema=False)
     def boards_page(board_id: Optional[int] = None):
-        html = (UI_DIR / "boards.html").read_text(encoding="utf-8").replace("__AETHER_TOKEN__", token)
+        html = page("boards.html")
         return HTMLResponse(html, headers={"Cache-Control": "no-store", "Content-Security-Policy": "frame-ancestors 'none'"})
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     def index():
-        html = (UI_DIR / "index.html").read_text(encoding="utf-8")
-        html = html.replace("__AETHER_TOKEN__", token).replace("__AETHER_PORT__", str(default_port()))
+        html = page("index.html").replace("__AETHER_PORT__", str(default_port()))
         return HTMLResponse(html, headers={
             "Cache-Control": "no-store",
             "Content-Security-Policy": "frame-ancestors 'none'",

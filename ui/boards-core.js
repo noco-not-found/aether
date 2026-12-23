@@ -1,7 +1,7 @@
 // What a board is and how it is painted: templates, sizes, picture loading, one paint() used for the
 // editor, the little previews and exports alike.
 import { canvas, rng, SURFACES, drawDesk, drawPic, drawSlot, drawChip, drawText, drawInk, measure, margins, palette } from "./boards-paper.js";
-import { drawSky, drawWish, drawNorth, wishHeight, wishWidth, northLayout } from "./boards-sky.js";
+import { drawSky, drawLens, drawDream, drawGlow, drawWake, drawStar, drawSign, drawMoon, signLines, glowOf, SIGN } from "./boards-sky.js";
 
 export const uid = () => Math.random().toString(36).slice(2, 9);
 export const isSky = (b) => b.kind === "star";
@@ -22,19 +22,29 @@ export function template(kind) {
     { id: uid(), t: "text", s: "What should someone feel when they see this?", voice: "pen", size: 30, w: 230, c: "#2d57c4", scrap: true, x: 545, y: -330, r: 0.04 },
     ...[0, 1, 2, 3, 4].map((i) => ({ id: uid(), t: "chip", auto: i, x: -20 + i * 128, y: 385 + [0, 6, -4, 5, -2][i], w: 112, h: 138, r: [-0.03, 0.02, -0.012, 0.035, -0.02][i] })),
   ] };
-  const labels = ["Something you will make", "Work you would be proud of", "A place to wake up in", "Someone to be closer to", "How you want to feel", "Something you will learn"];
-  return { items: [{ id: uid(), t: "north", s: "", x: 0, y: 0, size: 46, w: 460 },
-    ...labels.map((label, i) => { const a = -Math.PI / 2 + (i + 0.5) * (Math.PI / 3), R = [440, 610, 450, 440, 610, 450][i]; return { id: uid(), t: "wish", a: null, label, s: "", when: null, done: null, x: Math.round(Math.cos(a) * R * 1.12), y: Math.round(Math.sin(a) * R * 0.86) - 20, w: [206, 184, 200, 196, 210, 186][i], r: 0 }; })] };
+  return { v: 2, sky: "voyage", items: [{ id: uid(), t: "moon", x: -500, y: -232, w: 128, r: 0 }] };
+}
+/** The first North Star had six labelled wishes and deadlines. Everything put into one is kept, freed. */
+export function freeSky(doc) {
+  if (doc.v === 2) return doc;
+  const out = [], say = (s, x, y, size, w) => out.push({ id: uid(), t: "text", s, voice: "fell", size, w, c: "#eef1ff", x, y, r: 0 });
+  for (const i of doc.items || []) {
+    if (i.t === "wish") { if (i.a != null) out.push({ id: i.id, t: "pic", a: i.a, look: "lens", hold: "none", x: i.x, y: i.y, w: i.w, h: i.w, r: 0, gold: !!i.done }); if (i.s) say(i.s, i.x, i.y + (i.a != null ? i.w / 2 + 44 : 0), 25, i.w * 1.35); }
+    else if (i.t === "north") { if (i.s) say(i.s, i.x, i.y, i.size || 46, i.w || 460); } else out.push(i);
+  }
+  return { ...doc, v: 2, sky: doc.sky || "voyage", items: [...template("star").items, ...out] };
 }
 
 // ------------------------------------------------------------------- sizes
 const probe = canvas(1, 1).getContext("2d");
 /** The box a piece fills, relative to its (x, y): {x, y, w, h}. */
 export function box(it) {
+  if (it.t === "pic" && it.look === "lens") { const R = it.w / 2 + 11; return { x: -R, y: -R, w: R * 2, h: R * 2 }; }
   if (it.t === "pic") { const [s, t, b] = it.a == null ? [4, 4, 4] : margins(it); return { x: -it.w / 2 - s, y: -it.h / 2 - t, w: it.w + s * 2, h: it.h + t + b }; }
   if (it.t === "text") { const m = measure(it), p = it.scrap ? it.size * 0.55 : 6; return { x: -m.tw / 2 - p, y: -m.h / 2 - p * 0.7, w: m.tw + p * 2, h: m.h + p * 1.4 }; }
-  if (it.t === "wish") { const R = it.w / 2 + 11; const hw = Math.max(R, wishWidth(probe, it) / 2 + 6); return { x: -hw, y: -R, w: hw * 2, h: R + wishHeight(probe, it) }; }
-  if (it.t === "north") { const L = northLayout(probe, it); return { x: -(it.w || 460) / 2, y: -46, w: it.w || 460, h: 46 + L.h + 8 }; }
+  if (it.t === "moon") return { x: -it.w / 2, y: -it.w / 2, w: it.w, h: it.w };
+  if (it.t === "star") return { x: -17, y: -17, w: 34, h: 34 };
+  if (it.t === "sign") { const L = signLines(probe, it), w = Math.max(40, ...L.map((l) => probe.measureText(l).width + 10)); return { x: -w / 2, y: -20, w, h: L.length ? 40 + L.length * SIGN * 1.1 : 40 }; }
   if (it.t === "ink") { const xs = it.pts.map((p) => p[0]), ys = it.pts.map((p) => p[1]), p = it.size + 6, x = Math.min(...xs) - p, y = Math.min(...ys) - p; return { x, y, w: Math.max(...xs) + p - x, h: Math.max(...ys) + p - y }; }
   return { x: -it.w / 2, y: -it.h / 2, w: it.w, h: it.h };
 }
@@ -45,8 +55,9 @@ export function bounds(items) {
   for (const it of items) for (const [x, y] of corners(it)) { a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); d = Math.max(d, y); }
   return { x: a, y: b, w: c - a, h: d - b };
 }
-export function fit(items, W, H, pad = 0.08, max = 1.25, top = 0, bottom = 0) {
-  const b = bounds(items), h = H - top - bottom, s = clamp(Math.min((W * (1 - pad * 2)) / b.w, (h * (1 - pad * 2)) / b.h), 0.05, max);
+export function fit(items, W, H, pad = 0.08, max = 1.25, top = 0, bottom = 0, least = null) {
+  let b = bounds(items); if (least) { const x = Math.min(b.x, -least[0]), y = Math.min(b.y, -least[1]); b = { x, y, w: Math.max(b.x + b.w, least[0]) - x, h: Math.max(b.y + b.h, least[1]) - y }; }
+  const h = H - top - bottom, s = clamp(Math.min((W * (1 - pad * 2)) / b.w, (h * (1 - pad * 2)) / b.h), 0.05, max);
   return { s, x: W / 2 - (b.x + b.w / 2) * s, y: top + h / 2 - (b.y + b.h / 2) * s };
 }
 export function hit(it, x, y) {
@@ -81,23 +92,26 @@ export class Pictures {
 }
 
 // ------------------------------------------------------------------- paint
-const sprites = new Map();
+const sprites = new Map(), SKYINK = "#cdd6ff";
 function raw(ctx, it, k, pics, ink) {
   const im = it.a != null ? pics.get(it.a, it.w * k) : null, missing = it.a != null && !pics.meta[it.a];
-  if (it.t === "pic") { if (it.a == null || missing) drawSlot(ctx, missing ? { ...it, label: "This picture was deleted" } : it, ink); else drawPic(ctx, { ...it, color: pics.meta[it.a].color }, im, k); }
+  if (it.t === "pic") { if (it.a == null || missing) drawSlot(ctx, missing ? { ...it, label: "This picture was deleted" } : it, ink); else { const p = { ...it, color: pics.meta[it.a].color }; if (it.look === "lens") drawLens(ctx, p, im); else if (it.look === "dream") drawDream(ctx, p, im, k); else drawPic(ctx, p, im, k); } }
   else if (it.t === "chip") drawChip(ctx, it, k);
-  else if (it.t === "text") drawText(ctx, it, k);
+  else if (it.t === "text") drawText(ctx, it, k, ink === SKYINK);
   else if (it.t === "ink") drawInk(ctx, it);
-  else if (it.t === "wish") drawWish(ctx, { ...it, missing }, im);
-  else if (it.t === "north") drawNorth(ctx, it);
+  else if (it.t === "moon") drawMoon(ctx, it);
+  else if (it.t === "star") drawStar(ctx, it);
+  else if (it.t === "sign") drawSign(ctx, it);
 }
 export function drawItem(ctx, it, k, pics, ink, cache) {
   ctx.save(); ctx.translate(it.x, it.y); if (it.r) ctx.rotate(it.r);
-  if (!cache || it.t === "ink" || it.t === "north" || (it.t === "text" && !it.scrap)) { raw(ctx, it, k, pics, ink); ctx.restore(); return; }
+  if (it._k != null) { ctx.scale(it._k, it._k); ctx.globalAlpha = it._a ?? 1; }          // on its way to being a star, or back
+  const g = it.t === "star" || it.t === "moon" ? 0 : Math.max(glowOf(it), it.gold ? 0.5 * (it._t ?? 1) : 0); if (g > 0.02) drawGlow(ctx, box(it), g, it.gold);
+  if (!cache || it.t === "ink" || it.t === "star" || (it.t === "text" && !it.scrap && ink !== SKYINK)) { raw(ctx, it, k, pics, ink); ctx.restore(); return; }
   // soft shadows are slow to paint, so each finished piece is kept as a bitmap until it changes
-  const b = box(it), pad = it.t === "wish" ? it.w * 0.42 : 52, w = b.w + pad * 2, h = b.h + pad * 2;
+  const b = box(it), pad = it.t === "moon" ? it.w * 0.56 : it.t === "sign" ? 120 : it.look === "lens" ? it.w * 0.2 : 52, w = b.w + pad * 2, h = b.h + pad * 2;
   const q = Math.min(2 ** (Math.ceil(Math.log2(k) * 2) / 2), 2600 / Math.max(w, h));
-  const im = it.a != null ? pics.get(it.a, it.w * k) : null, key = JSON.stringify([it.t, it.a, it.w, it.h, it.r, it.look, it.hold, it.tone, it.label, it.c, it.s, it.voice, it.size, it.when, it.done, it._t, q, im?.src, im?.naturalWidth, ink, it.a != null && !pics.meta[it.a]]);
+  const im = it.a != null ? pics.get(it.a, it.w * k) : null, key = JSON.stringify([it.t, it.a, it.w, it.h, it.r, it.look, it.hold, it.tone, it.label, it.c, it.s, it.voice, it.size, it.gold, it.t === "moon" && Math.floor(Date.now() / 36e5), q, im?.src, im?.naturalWidth, ink, it.a != null && !pics.meta[it.a]]);
   let e = sprites.get(it.id);
   if (!e || e.key !== key) {
     const c = canvas(w * q, h * q), x = c.getContext("2d"); x.scale(q, q); x.translate(pad - b.x, pad - b.y); raw(x, it, q, pics, ink);
@@ -109,12 +123,19 @@ export function drawItem(ctx, it, k, pics, ink, cache) {
 export function forget(id) { sprites.delete(id); }
 
 /** Paint a board into ctx (W x H css pixels, v = {x, y, s, dpr}). */
-export function paint(ctx, W, H, board, v, pics, { open = 1, cache = true, land = true, skip = null } = {}) {
+export function paint(ctx, W, H, board, v, pics, { open = 1, cache = true, land = true, skip = null, space = null } = {}) {
   const sky = isSky(board), items = board.doc.items;
-  if (sky) drawSky(ctx, W, H, v, items.filter((i) => i.t === "wish"), open, land, cache); else drawDesk(ctx, W, H, v, board.doc.surface);
-  const ink = sky ? "#cdd6ff" : (SURFACES[board.doc.surface] || SURFACES.kozo).ink, k = v.s * v.dpr;
+  const trails = sky && board.doc.sky === "trails";
+  if (trails) drawSky(ctx, W, H, v, items.filter((i) => i.gold), open, land, cache);
+  else if (!sky) drawDesk(ctx, W, H, v, board.doc.surface);
+  else { // the journey plays behind the canvas; previews and exports get its still
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W * v.dpr, H * v.dpr);
+    if (space) { const z = Math.max((W * v.dpr) / space.width, (H * v.dpr) / space.height), w = space.width * z, h = space.height * z; ctx.imageSmoothingQuality = "high"; ctx.drawImage(space, (W * v.dpr - w) / 2, (H * v.dpr - h) / 2, w, h); }
+  }
+  const ink = sky ? SKYINK : (SURFACES[board.doc.surface] || SURFACES.kozo).ink, k = v.s * v.dpr;
   ctx.setTransform(k, 0, 0, k, v.x * v.dpr, v.y * v.dpr);
   const vis = (it) => { const b = box(it), R = Math.hypot(Math.max(-b.x, b.x + b.w), Math.max(-b.y, b.y + b.h)) + 60, x = v.x + it.x * v.s, y = v.y + it.y * v.s, q = R * v.s; return x > -q && y > -q && x < W + q && y < H + q; };
+  if (sky && !trails) for (const it of items) if (it.gold) drawWake(ctx, it, box(it));
   for (const it of items) if (it.id !== skip && vis(it)) drawItem(ctx, it, k, pics, ink, cache);
   ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
 }
@@ -132,8 +153,9 @@ export function autoChips(items, pics) {
 export function arrange(board, seed) {
   const r = rng("arr" + seed), out = {}, items = board.doc.items, shuffled = (l) => l.map((v) => [r(), v]).sort((a, b) => a[0] - b[0]).map((q) => q[1]);
   if (isSky(board)) {
-    const w = shuffled(items.filter((i) => i.t === "wish")); let n = 0;
-    for (let ring = 0; n < w.length; ring++) { const room = 6 + ring * 5, part = w.slice(n, n + room), off = r() * 6.28; n += part.length; part.forEach((it, i) => { const a = off + (i / part.length) * Math.PI * 2, R = 470 + ring * 400 + (i % 2) * 120; out[it.id] = { x: Math.cos(a) * R * 1.15, y: Math.sin(a) * R * 0.88 - 20 }; }); }
+    // a loose spiral with everything overlapping a little: a wall of dreams, not a grid
+    const w = shuffled(items.filter((i) => i.t === "pic")), u = Math.sqrt(w.reduce((a, i) => a + i.w * (i.look === "lens" ? i.w : i.h), 0) / Math.max(1, w.length)) || 200, off = r() * 6.28;
+    w.forEach((it, i) => { const a = off + i * 2.39996, R = u * 0.62 * Math.sqrt(i + (w.length > 1 ? 0.35 : 0)); out[it.id] = { x: Math.cos(a) * R * 1.45, y: Math.sin(a) * R * 0.92, r: it.look === "lens" ? 0 : (r() - 0.5) * 0.16 }; });
     return out;
   }
   const P = shuffled(items.filter((i) => i.t === "pic")); if (!P.length) return out;

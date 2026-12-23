@@ -255,10 +255,11 @@ export function wrap(ctx, s, w) {
 const probe = canvas(1, 1).getContext("2d");
 export function measure(it) { probe.font = fontOf(it); const lh = it.size * (VOICES[it.voice] || VOICES.pen).lh; const L = wrap(probe, it.s || " ", it.w); return { lines: L, lh, h: L.length * lh, tw: Math.max(...L.map((l) => probe.measureText(l).width)) }; }
 
-export function drawText(ctx, it, k) {
+export function drawText(ctx, it, k, dark) {
   const m = measure(it);
   if (it.scrap) sheet(ctx, it, k, m.tw + it.size * 1.1, m.h + it.size * 0.8, 3.2, "#fbfaf5", 0.55);
   ctx.font = fontOf(it); ctx.fillStyle = it.c || "#27332f"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  if (dark && !it.scrap) { ctx.shadowColor = "rgba(8,12,44,.85)"; ctx.shadowBlur = Math.max(10, it.size * 0.5) * k; } // words stay readable over anything in the sky
   m.lines.forEach((l, i) => ctx.fillText(l, 0, (i + 0.5) * m.lh - m.h / 2));
 }
 

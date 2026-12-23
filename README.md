@@ -203,7 +203,7 @@ Open **Boards** (or press B) to put your saves where you want them.
 |---|---|
 | **Blank canvas** | Empty handmade paper. Drag pictures on, write, draw, add color chips. |
 | **Moodboard** | The same paper with spots to fill in, and five gouache chips that mix themselves from your pictures. |
-| **North Star** | The life you are heading for, as a long-exposure night sky turning around the one sentence you steer by. When a wish comes true, press **It came true** and it leaves a gold trail. |
+| **North Star** | An open sky with nothing in it but tonight's real moon, and no instructions. The solar system travels behind it. Pictures dissolve into the dark or sit in a lens; words, pen and colors go anywhere. Press and hold a piece to make it glow (it fades over weeks if you leave it alone), turn it gold, or **let it go** and it becomes a star you can open again. **Sign** marks something you noticed. |
 
 Pictures can be prints, polaroids, torn or borderless, held by tape or pins. **More like this** finds similar saves, **Pull colors** makes a palette from one picture, **Arrange** lays everything out, and **Export** makes a PNG of the board or a wallpaper for your screen. Boards only point to your saves: deleting a board never deletes a save. Everything is painted in code (`ui/boards-paper.js`, `ui/boards-sky.js`).
 
@@ -287,7 +287,7 @@ YouTube uses the privacy-enhanced embed. Offline, the original link is the fallb
 ## Tests
 
 ```bat
-.venv\Scripts\python -m pytest tests          :: 76 engine tests (Phase 2 ones use a fake embedder: no models needed)
+.venv\Scripts\python -m pytest tests          :: 77 engine tests (Phase 2 ones use a fake embedder: no models needed)
 cd tests\js && npm install && npm test        :: 34 JS tests (extractors + graph layout)
 .venv\Scripts\python tests\seed.py http://127.0.0.1:47821 <token> 3000    :: load test
 ```

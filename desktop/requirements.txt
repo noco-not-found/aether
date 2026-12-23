@@ -1,3 +1,4 @@
 # extra packages to build the Windows app (on top of ../requirements.txt)
 pyinstaller>=6.10
+pystray>=0.19.5
 pywebview>=6.2,<7      # Api.file_path relies on how 6.x reports dropped files

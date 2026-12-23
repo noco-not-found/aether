@@ -21,13 +21,14 @@
     <section class="night" aria-labelledby="hNight">
       <canvas class="ground" aria-hidden="true"></canvas>
       <h2 id="hNight">North Star</h2>
-      <p class="lead">The life you are heading for. When a wish comes true, it leaves a gold trail.</p>
+      <p class="lead">A sky for whatever you are calling in. Fill it, hold it, let it go.</p>
       <div class="row" id="nightRow"></div>
     </section>
   </main>
 
   <!-- =================================================== one board -->
   <div id="room" hidden>
+    <video id="space" data-src="/ui/voyage.mp4" data-still="/ui/voyage.webp" muted loop playsinline disablepictureinpicture preload="auto" aria-hidden="true" tabindex="-1"></video>
     <canvas id="stage" tabindex="0" aria-label="Board. Arrow keys move the selected piece, Delete removes it."></canvas>
     <header class="corner left">
       <a class="btn" href="/boards">Boards</a>
@@ -36,6 +37,8 @@
     </header>
     <div class="corner right">
       <div id="papers" class="papers" role="group" aria-label="Paper"></div>
+      <details id="skies" hidden><summary class="btn">Sky</summary>
+        <div class="menu"><button data-sky="voyage">Moving<small>The solar system, on its way</small></button><button data-sky="still">Still<small>The same sky, holding its breath</small></button><button data-sky="trails">Star trails<small>One long exposure around the north star</small></button><button id="moonBack">Bring back the moon<small>As it looks tonight</small></button></div></details>
       <button class="btn" id="undo" title="Undo (Ctrl+Z)" disabled>Undo</button>
       <button class="btn" id="redo" title="Redo (Ctrl+Y)" disabled>Redo</button>
       <button class="btn" id="shuffle" title="Let Aether arrange everything. Undo brings your layout back">Arrange</button>
@@ -44,8 +47,8 @@
     </div>
     <nav class="dock" aria-label="Add to board">
       <button class="btn" id="aPics" aria-expanded="false">Pictures</button>
-      <button class="btn" id="aWish" hidden>Wish</button>
       <button class="btn" id="aWords" title="Words (T)">Words</button>
+      <button class="btn" id="aSign" title="Something you noticed" hidden>Sign</button>
       <button class="btn" id="aColour">Color</button>
       <button class="btn" id="aPen" aria-pressed="false" title="Draw by hand (P)">Pen</button>
       <span id="penBox" class="dots" hidden></span>

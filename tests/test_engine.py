@@ -1,5 +1,6 @@
 import io
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -563,3 +564,15 @@ def test_files_that_could_run_code_are_refused(client, tmp_path, monkeypatch):
     assert link(str(p)) == 415 and link("notes.txt") == 422 and link(str(tmp_path / ".." / "x.txt")) == 422 and link(str(tmp_path / "gone.txt")) == 404
     assert client.get("/api/items").json()["total"] == 0
     assert files.safe_name("..\\..\\win/CON.TXT") == "_CON.txt" and files.safe_name('a:b*?"<>|.PDF') == "a_b______.pdf"
+
+
+def test_an_update_never_runs_the_old_cached_scripts(client):
+    from engine import __version__
+    for url in ("/", "/boards", "/case"):
+        page = client.get(url)
+        assets = re.findall(r'(?:src|href)="(/ui/[^"]+)"', page.text)
+        assert page.headers["cache-control"] == "no-store" and assets, url
+        for a in assets:
+            assert a.startswith(f"/ui/{__version__}/"), a
+            r = client.get(a)
+            assert r.status_code == 200 and r.headers["cache-control"] == "no-cache", a

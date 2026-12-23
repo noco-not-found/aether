@@ -20,7 +20,7 @@ for pkg in ("rapidocr", "rapidocr_onnxruntime"):         # OCR config + its smal
         pass
 
 datas += collect_data_files("pypdfium2") + collect_data_files("pypdfium2_raw")
-hidden = collect_submodules("uvicorn") + collect_submodules("engine") + ["multipart", "python_multipart"]
+hidden = collect_submodules("uvicorn") + collect_submodules("engine") + ["multipart", "python_multipart", "pystray._win32"]
 
 a = Analysis(
     [str(ROOT / "desktop" / "aether.py")],

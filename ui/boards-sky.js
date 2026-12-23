@@ -1,8 +1,9 @@
-// North Star: a long-exposure photograph of the night. Every star turns around one point, as the real
-// sky turns around Polaris, and that point is the sentence you steer by. Wishes are pictures seen
-// through an eyepiece. One that came true turns gold and leaves its own trail among the others, so the
-// sky slowly fills with them.
+// North Star: a sky with no instructions. Behind it the solar system travels (a video that the graphics
+// chip plays, or its still), or the star trails turn around one point. What is painted here: the trails,
+// lens and dream pictures, gold, glow, tonight's real moon, signs, and the stars that let-go things become.
 import { TAU, rng, canvas, cover, wrap, mix } from "./boards-paper.js";
+
+export const SKYLOOKS = { dream: "Dream", lens: "Lens", print: "Print", polaroid: "Polaroid", torn: "Torn", bare: "No border" };
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const GOLD = "#ffd27a", MOON = "#cdd6ff";
@@ -63,7 +64,7 @@ function starField(ctx, W, H, v, wishes, open) {
     for (const [r, a] of list) if (r > near && r < far) { ctx.moveTo(cx + Math.cos(a) * r * k, cy + Math.sin(a) * r * k); ctx.arc(cx, cy, r * k, a, a + sweep); }
     ctx.stroke();
   }
-  for (const w of wishes) if (w.done) goldTrail(ctx, W, v, w, w._t ?? 1);
+  for (const w of wishes) goldTrail(ctx, W, v, w, w._t ?? 1);
   ctx.globalCompositeOperation = "source-over"; ctx.globalAlpha = 1;
 }
 
@@ -73,7 +74,7 @@ const M = 260; let fieldC = null, fieldKey = "", fieldAt = [0, 0], lastS = 0;
 export function drawSky(ctx, W, H, v, wishes, open = 1, land = true, keep = false) {
   ctx.save(); ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
   ctx.drawImage(backdrop(W, H, v.dpr), 0, 0, W, H);
-  const done = wishes.filter((w) => w.done), steady = keep && open === 1 && v.s === lastS && !done.some((w) => w._t != null);
+  const done = wishes.filter((w) => w.gold), steady = keep && open === 1 && v.s === lastS && !done.some((w) => w._t != null);
   if (keep) lastS = v.s;
   if (!steady) starField(ctx, W, H, v, done, open);
   else {
@@ -119,49 +120,80 @@ function engraving(ctx, R, col, a) { // the graduated ring of an old instrument
   for (let i = 0; i < 120; i++) { const t = (i / 120) * TAU, l = i % 10 === 0 ? 10 : i % 5 === 0 ? 6.5 : 3.6; ctx.lineWidth = i % 10 === 0 ? 1.1 : 0.55; ctx.beginPath(); ctx.moveTo(Math.cos(t) * R, Math.sin(t) * R); ctx.lineTo(Math.cos(t) * (R + l), Math.sin(t) * (R + l)); ctx.stroke(); }
   ctx.restore();
 }
-/** Same number of lines, but no lonely last word. */
-function balanced(ctx, s, w) { let L = wrap(ctx, s, w); if (L.length < 2 || s.includes("\n")) return L; for (let q = w * 0.94; q > w * 0.45; q *= 0.94) { const M = wrap(ctx, s, q); if (M.length > L.length || M.some((l) => ctx.measureText(l).width > q)) break; L = M; } return L; }
 const MONTHS = "January February March April May June July August September October November December".split(" ");
-export const saidDate = (d) => { const [y, m, day] = String(d).split("-").map(Number); return `${day ? day + " " : ""}${MONTHS[m - 1]} ${y}`; };
-
-export function wishText(ctx, w) {
-  const fs = clamp(w.w * 0.125, 18, 34); ctx.font = `${fs}px ${FELL}`;
-  return { fs, lines: w.s ? balanced(ctx, w.s, w.w * 1.35) : [], date: w.done ? `Since ${saidDate(w.done)}` : w.when ? `By ${saidDate(w.when)}` : "" };
-}
-export function wishWidth(ctx, w) { const t = wishText(ctx, w); return Math.max(w.w, ...t.lines.map((l) => ctx.measureText(l).width), t.date ? t.fs * 6 : 0); }
-export function wishHeight(ctx, w) { const t = wishText(ctx, w); return w.w / 2 + 26 + t.lines.length * t.fs * 1.12 + (t.date ? t.fs : 0); }
-
-export function drawWish(ctx, w, im) {
-  const R = w.w / 2, done = !!w.done, t = done ? (w._t ?? 1) : 0, col = t > 0.5 ? GOLD : MOON;
-  const g = ctx.createRadialGradient(0, 0, R * 0.8, 0, 0, R * 1.55); g.addColorStop(0, "rgba(8,13,50,.62)"); g.addColorStop(1, "rgba(8,13,50,0)"); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, R * 1.55, 0, TAU); ctx.fill();
-  if (t) { ctx.save(); ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha = 0.34 * t; const h = ctx.createRadialGradient(0, 0, R * 0.9, 0, 0, R * 1.7); h.addColorStop(0, "#e59a4a"); h.addColorStop(1, "#e59a4a00"); ctx.fillStyle = h; ctx.beginPath(); ctx.arc(0, 0, R * 1.7, 0, TAU); ctx.fill(); ctx.restore(); }
-  ctx.save(); ctx.beginPath(); ctx.arc(0, 0, R - 3, 0, TAU);
-  if (im) {
-    ctx.clip(); ctx.save(); if (t < 1) ctx.filter = `saturate(${0.5 + 0.5 * t}) brightness(${0.86 + 0.14 * t})`; cover(ctx, im, w.w, w.w); ctx.restore();
-    if (t < 1) { ctx.globalCompositeOperation = "soft-light"; ctx.globalAlpha = (1 - t) * 0.75; ctx.fillStyle = "#3247b8"; ctx.fillRect(-R, -R, R * 2, R * 2); ctx.globalCompositeOperation = "source-over"; ctx.globalAlpha = 1; }
-    const v = ctx.createRadialGradient(R * 0.1, -R * 0.12, R * 0.55, 0, 0, R); v.addColorStop(0, "rgba(8,13,50,0)"); v.addColorStop(1, "rgba(8,13,50,.62)"); ctx.fillStyle = v; ctx.fillRect(-R, -R, R * 2, R * 2);
-  } else {
-    ctx.fillStyle = "rgba(14,22,72,.46)"; ctx.fill(); ctx.fillStyle = MOON; ctx.globalAlpha = 0.86; ctx.textAlign = "center"; ctx.textBaseline = "middle"; const fs = clamp(w.w * 0.105, 15, 28); ctx.font = `italic ${fs}px ${FELL}`;
-    const L = wrap(ctx, w.missing ? "This picture was deleted" : w.label || "Choose a picture", w.w * 0.68); L.forEach((l, i) => ctx.fillText(l, 0, (i - (L.length - 1) / 2) * fs * 1.15));
-  }
-  ctx.restore();
-  engraving(ctx, R, col, im ? 0.95 : 0.6);
-  star(ctx, 0, -R - 5, 13 + 31 * t, t > 0.02 ? GOLD : MOON, 0.7 + 0.3 * t);
-  const T = wishText(ctx, w); let y = R + 26 + T.fs * 0.55;
-  if (T.lines.length || T.date) { const n = T.lines.length + (T.date ? 1 : 0), tw = Math.max(...T.lines.map((l) => ctx.measureText(l).width), T.date ? T.fs * 6 : 0); hush(ctx, 0, y + ((n - 1) * T.fs) / 2, tw * 0.66 + 44, n * T.fs * 0.72 + 26, 0.72); }
-  ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.shadowColor = "rgba(8,13,50,.9)"; ctx.shadowBlur = 10; ctx.fillStyle = "#f3f4ff";
-  ctx.font = `${T.fs}px ${FELL}`; for (const l of T.lines) { ctx.fillText(l, 0, y); y += T.fs * 1.12; }
-  if (T.date) { ctx.font = `italic ${T.fs * 0.8}px ${FELL}`; ctx.fillStyle = t > 0.5 ? GOLD : MOON; ctx.fillText(T.date, 0, y - T.fs * 0.04); }
-  ctx.shadowBlur = 0;
-}
-
-export function northLayout(ctx, n) { const fs = n.size || 46; ctx.font = `italic ${fs}px ${FELL}`; const lines = balanced(ctx, n.s || "What do you steer by?", n.w || 460); return { fs, lines, h: 62 + lines.length * fs * 1.08 }; }
+export const saidDate = (t) => { const d = new Date(t); return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
 /** Quiet the sky behind words. */
-export function hush(ctx, x, y, w, h, a = 0.7) { ctx.save(); ctx.translate(x, y); ctx.scale(w, h); const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1); g.addColorStop(0, `rgba(14,24,84,${a})`); g.addColorStop(0.55, `rgba(14,24,84,${a * 0.8})`); g.addColorStop(1, "rgba(14,24,84,0)"); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 1, 0, TAU); ctx.fill(); ctx.restore(); }
-export function drawNorth(ctx, n) {
-  const { fs, lines } = northLayout(ctx, n), tw = Math.max(...lines.map((l) => ctx.measureText(l).width));
-  hush(ctx, 0, 96 + ((lines.length - 1) * fs * 1.08) / 2, tw * 0.72 + 60, lines.length * fs * 0.8 + 46, 0.78);
-  star(ctx, 0, 0, 92, "#e9efff"); ctx.font = `italic ${fs}px ${FELL}`;
-  ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#fff"; ctx.globalAlpha = n.s ? 1 : 0.74; ctx.shadowColor = "rgba(8,13,50,.95)"; ctx.shadowBlur = 16;
-  lines.forEach((l, i) => { ctx.fillText(l, 0, 96 + i * fs * 1.08); }); ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+export function hush(ctx, x, y, w, h, a = 0.7) { ctx.save(); ctx.translate(x, y); ctx.scale(w, h); const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1); g.addColorStop(0, `rgba(10,16,58,${a})`); g.addColorStop(0.55, `rgba(10,16,58,${a * 0.8})`); g.addColorStop(1, "rgba(10,16,58,0)"); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 1, 0, TAU); ctx.fill(); ctx.restore(); }
+
+export function drawLens(ctx, it, im) { // seen through an eyepiece
+  const R = it.w / 2, g = ctx.createRadialGradient(0, 0, R * 0.8, 0, 0, R * 1.4); g.addColorStop(0, "rgba(8,13,50,.55)"); g.addColorStop(1, "rgba(8,13,50,0)"); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, R * 1.4, 0, TAU); ctx.fill();
+  ctx.save(); ctx.beginPath(); ctx.arc(0, 0, R - 3, 0, TAU); ctx.fillStyle = it.color || "#1b2660"; ctx.fill(); ctx.clip(); if (im) cover(ctx, im, it.w, it.w);
+  const v = ctx.createRadialGradient(R * 0.1, -R * 0.12, R * 0.6, 0, 0, R); v.addColorStop(0, "rgba(8,13,50,0)"); v.addColorStop(1, "rgba(8,13,50,.55)"); ctx.fillStyle = v; ctx.fillRect(-R, -R, R * 2, R * 2); ctx.restore();
+  engraving(ctx, R, it.gold ? GOLD : MOON, 0.95);
+}
+
+export function drawDream(ctx, it, im, k) { // no edges: the picture dissolves into the dark, never twice the same way
+  const { w, h } = it, q = Math.min(k, 1500 / Math.max(w, h)), c = canvas(w * q, h * q), x = c.getContext("2d"), r = rng(it.id + "d"), m = Math.min(w, h);
+  x.scale(q, q); x.translate(w / 2, h / 2);
+  x.save(); x.filter = `blur(${m * 0.085 * q}px)`; x.beginPath(); const n = 26, ph = [r() * TAU, r() * TAU, r() * TAU];
+  for (let i = 0; i <= n; i++) { const a = (i / n) * TAU, co = Math.cos(a), si = Math.sin(a), e = 0.56, wob = 1 + 0.045 * Math.sin(a * 3 + ph[0]) + 0.035 * Math.sin(a * 5 + ph[1]) + 0.02 * Math.sin(a * 9 + ph[2]); const px = Math.sign(co) * Math.abs(co) ** e * (w / 2 - m * 0.19) * wob, py = Math.sign(si) * Math.abs(si) ** e * (h / 2 - m * 0.19) * wob; i ? x.lineTo(px, py) : x.moveTo(px, py); }
+  x.fillStyle = "#000"; x.fill(); x.restore(); x.globalCompositeOperation = "source-in"; x.fillStyle = it.color || "#1b2660"; if (im) cover(x, im, w, h); else x.fillRect(-w / 2, -h / 2, w, h);
+  ctx.imageSmoothingQuality = "high"; ctx.drawImage(c, -w / 2, -h / 2, w, h);
+}
+
+// ----------------------------------------------------------------- attention
+const DAY = 864e5;
+/** How brightly something still glows: attention warms it, and it halves every two weeks without any. */
+export const glowOf = (it) => it._g ?? (it.glow ? it.glow * 0.5 ** ((Date.now() - (it.glowAt || 0)) / (14 * DAY)) : 0);
+export function drawGlow(ctx, b, g, gold) {
+  const cx = b.x + b.w / 2, cy = b.y + b.h / 2, rx = b.w / 2, ry = b.h / 2, e = 34 + 52 * g; ctx.save(); ctx.translate(cx, cy); ctx.globalAlpha = Math.min(1, g);
+  const sx = rx + e, sy = ry + e, m = Math.max(sx, sy); ctx.scale(sx / m, sy / m); const G = ctx.createRadialGradient(0, 0, m * 0.25, 0, 0, m), c = gold ? "255,206,110" : "255,212,132";
+  const rim = gold ? "255,120,30" : "255,138,60", q = 1 - e / m; // brightest right at its edge, then quickly gone
+  G.addColorStop(0, `rgba(${c},.9)`); G.addColorStop(Math.min(0.9, Math.max(0.05, (q - 0.25) / 0.75 - 0.12)), `rgba(${c},.8)`); G.addColorStop(Math.min(0.94, Math.max(0.1, (q - 0.25) / 0.75 + 0.12)), `rgba(${rim},.34)`); G.addColorStop(0.97, `rgba(${rim},.05)`); G.addColorStop(1, `rgba(${rim},0)`); ctx.fillStyle = G; ctx.beginPath(); ctx.arc(0, 0, m, 0, TAU); ctx.fill(); ctx.restore();
+}
+
+/** Gold things join the journey: a wake streams behind them, the way the planets leave theirs. */
+export function drawWake(ctx, it, b) {
+  const t = it._t ?? 1; if (t <= 0) return;
+  const r = rng(it.id + "w"), L = (620 + r() * 260) * t, w = Math.min(b.w, b.h) * 0.34; ctx.save(); ctx.translate(it.x, it.y); ctx.rotate(2.51); ctx.lineCap = "round";
+  const fade = (c, a) => { const g = ctx.createLinearGradient(0, 0, L, 0); g.addColorStop(0, `rgba(${c},${a})`); g.addColorStop(0.3, `rgba(${c},${a * 0.6})`); g.addColorStop(1, `rgba(${c},0)`); return g; };
+  ctx.fillStyle = fade("255,168,70", 0.17); ctx.beginPath(); ctx.moveTo(0, -w); ctx.quadraticCurveTo(L * 0.5, -w * 0.5, L, 0); ctx.quadraticCurveTo(L * 0.5, w * 0.5, 0, w); ctx.fill();
+  for (let i = 0; i < 15; i++) { const o = (r() * 2 - 1) * w * 0.92, l = L * (0.4 + r() * 0.6), core = i < 3; ctx.strokeStyle = fade(core ? "255,226,160" : "255,190,84", core ? 0.95 : 0.35 + r() * 0.4); ctx.lineWidth = core ? 2.6 : 0.7 + r() * 1.3; ctx.beginPath(); ctx.moveTo(0, o); ctx.bezierCurveTo(l * 0.35, o * 0.9 + (r() - 0.5) * 16, l * 0.7, o * 0.45, l, o * 0.16); ctx.stroke(); }
+  ctx.restore();
+}
+
+// ------------------------------------------------------------ let go, and signs
+export function drawStar(ctx, it) { const r = rng(it.id); star(ctx, 0, 0, 17 + r() * 13, TINT[Math.floor(r() * 5)], 0.75); }
+export const SIGN = 19;
+export function signLines(ctx, it) { ctx.font = `italic ${SIGN}px ${FELL}`; return it.s ? wrap(ctx, it.s, 210) : []; }
+export function drawSign(ctx, it) {
+  const L = signLines(ctx, it); if (L.length) hush(ctx, 0, 24 + (L.length * SIGN) / 2, 60 + Math.max(...L.map((l) => ctx.measureText(l).width)) * 0.62, 22 + L.length * SIGN * 0.75, 0.8);
+  star(ctx, 0, 0, 14, "#ffd9f0", 0.9); const r = rng(it.id); ctx.fillStyle = "#ffe9f6"; for (let i = 0; i < 5; i++) { const a = r() * TAU, d = 14 + r() * 16; ctx.globalAlpha = 0.35 + r() * 0.5; ctx.beginPath(); ctx.arc(Math.cos(a) * d, Math.sin(a) * d, 0.7 + r() * 0.9, 0, TAU); ctx.fill(); }
+  ctx.globalAlpha = 0.9; ctx.font = `italic ${SIGN}px ${FELL}`; ctx.fillStyle = "#f6e9ff"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; L.forEach((l, i) => ctx.fillText(l, 0, 30 + i * SIGN * 1.1));
+}
+
+// ------------------------------------------------------------- tonight's moon
+/** {lit: 0..1, waxing, name} from the mean elements with the main corrections (Meeus, ch. 48). */
+export function moonNow(t = Date.now()) {
+  const T = (t / DAY + 2440587.5 - 2451545) / 36525, d = Math.PI / 180, D = 297.8501921 + 445267.1114034 * T, M = 357.5291092 + 35999.0502909 * T, m = 134.9633964 + 477198.8675055 * T;
+  const e = D + 6.289 * Math.sin(m * d) - 2.1 * Math.sin(M * d) + 1.274 * Math.sin((2 * D - m) * d) + 0.658 * Math.sin(2 * D * d) + 0.214 * Math.sin(2 * m * d) + 0.11 * Math.sin(D * d), a = ((e % 360) + 360) % 360;
+  const lit = (1 - Math.cos(a * d)) / 2, waxing = a < 180, name = lit < 0.02 ? "New moon" : lit > 0.98 ? "Full moon" : Math.abs(lit - 0.5) < 0.05 ? (waxing ? "First quarter" : "Last quarter") : `${waxing ? "Waxing" : "Waning"} ${lit < 0.5 ? "crescent" : "gibbous"}`;
+  return { lit, waxing, name, angle: a * d };
+}
+let moonC = null, moonKey = "";
+function moonFace(angle) {
+  const key = angle.toFixed(2); if (key === moonKey) return moonC; moonKey = key;
+  const N = 420, c = canvas(N, N), x = c.getContext("2d"), t = canvas(N, N), y = t.getContext("2d"), r = rng("luna"), R = N / 2 - 2;
+  y.fillStyle = "#e6e2da"; y.fillRect(0, 0, N, N);
+  y.filter = "blur(9px)"; // the seas, roughly where they are
+  for (const [a, b, w, h, o] of [[-0.32, -0.42, 0.3, 0.26, 0.5], [0.22, -0.36, 0.2, 0.18, 0.5], [0.36, -0.1, 0.24, 0.17, 0.55], [0.58, -0.3, 0.1, 0.13, 0.5], [0.62, 0.04, 0.14, 0.18, 0.42], [0.42, 0.16, 0.13, 0.12, 0.4], [-0.6, -0.08, 0.22, 0.42, 0.42], [-0.22, 0.3, 0.2, 0.13, 0.36], [-0.5, 0.36, 0.12, 0.11, 0.42], [0.02, -0.66, 0.34, 0.07, 0.3]]) { y.fillStyle = `rgba(112,112,126,${o})`; y.beginPath(); y.ellipse(N / 2 + a * R, N / 2 + b * R, w * R, h * R, r(), 0, TAU); y.fill(); }
+  y.filter = "none"; for (let i = 0; i < 260; i++) { const a = r() * TAU, d = Math.sqrt(r()) * R, s = 1 + r() ** 5 * 13, px = N / 2 + Math.cos(a) * d, py = N / 2 + Math.sin(a) * d; y.strokeStyle = `rgba(255,255,255,${0.12 + r() * 0.2})`; y.fillStyle = `rgba(90,90,104,${0.08 + r() * 0.12})`; y.lineWidth = 0.8; y.beginPath(); y.arc(px, py, s, 0, TAU); y.fill(); y.stroke(); }
+  for (const [a, b, l] of [[-0.06, 0.68, 0.62], [-0.33, -0.16, 0.2], [-0.62, -0.38, 0.13]]) for (let i = 0; i < 34; i++) { const an = r() * TAU, q = l * R * (0.35 + r() * 0.65); y.strokeStyle = `rgba(255,255,255,${0.05 + r() * 0.1})`; y.lineWidth = 0.8 + r() * 1.8; y.beginPath(); y.moveTo(N / 2 + a * R, N / 2 + b * R); y.lineTo(N / 2 + a * R + Math.cos(an) * q, N / 2 + b * R + Math.sin(an) * q); y.stroke(); }
+  const src = y.getImageData(0, 0, N, N), p = src.data, lx = Math.sin(angle), lz = -Math.cos(angle);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const u = (i - N / 2 + 0.5) / R, w = (j - N / 2 + 0.5) / R, rr = u * u + w * w, o = (j * N + i) * 4; if (rr > 1.02) { p[o + 3] = 0; continue; } const z = Math.sqrt(Math.max(0, 1 - rr)), l = Math.max(0, Math.min(1, (u * lx + z * lz) * 3.2 + 0.08)), k = 0.055 + 0.98 * l ** 0.8 * (0.82 + 0.18 * z); p[o] *= k * 1.0; p[o + 1] *= k * 0.985; p[o + 2] *= k * (l > 0.2 ? 0.95 : 1.4); p[o + 3] = 255 * Math.min(1, Math.max(0, (1 - Math.sqrt(rr)) * R + 0.5)); }
+  x.putImageData(src, 0, 0); return (moonC = c);
+}
+export function drawMoon(ctx, it) {
+  const n = moonNow(), R = it.w / 2, g = ctx.createRadialGradient(0, 0, R * 0.9, 0, 0, R * 2.1); g.addColorStop(0, `rgba(214,222,255,${0.08 + 0.36 * n.lit})`); g.addColorStop(0.4, `rgba(190,202,255,${0.02 + 0.11 * n.lit})`); g.addColorStop(1, "rgba(190,202,255,0)");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, R * 2.1, 0, TAU); ctx.fill(); ctx.imageSmoothingQuality = "high"; ctx.drawImage(moonFace(n.angle), -R, -R, it.w, it.w);
 }

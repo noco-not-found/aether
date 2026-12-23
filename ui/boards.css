@@ -54,6 +54,13 @@ button { cursor: pointer; }
 /* -------------------------------------------------------------- one board */
 #room { position: fixed; inset: 0; overflow: hidden; }
 #stage { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; cursor: grab; }
+#space { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #0b1140; pointer-events: none; display: none; }
+#room[data-sky="voyage"] #space, #room[data-sky="still"] #space { display: block; }
+#room :is(.corner, .dock) { transition: opacity .7s; }
+#room.quiet :is(.corner, .dock) { opacity: 0; } #room.quiet, #room.quiet #stage { cursor: none; }
+.menu button[aria-pressed="true"] { box-shadow: inset 3px 0 0 var(--on); }
+.tools .say { padding: 0 12px; white-space: nowrap; color: var(--soft); }
+.tools select { background: none; border: 0; color: inherit; font: inherit; min-height: 38px; padding: 0 6px 0 11px; cursor: pointer; } .tools option { background: #17246a; color: #eef1ff; }
 #stage.move { cursor: move; } #stage.pan { cursor: grabbing; } #stage.pen { cursor: crosshair; } #stage.point { cursor: pointer; }
 .corner { position: absolute; display: flex; gap: 6px; align-items: center; z-index: 3; }
 .corner.left { left: 16px; top: 16px; } .corner.right { right: 16px; top: 16px; } .corner.low { right: 16px; bottom: 16px; }
@@ -73,8 +80,6 @@ button { cursor: pointer; }
 .tools { position: absolute; z-index: 4; display: flex; flex-wrap: nowrap; gap: 1px; align-items: center; background: var(--face); box-shadow: var(--lift); border-radius: 3px; }
 .tools > button, .tools > label { min-height: 38px; padding: 0 11px; border: 0; border-radius: 3px; background: none; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
 .tools > button:hover { background: color-mix(in srgb, var(--face), var(--ink) 11%); }
-.tools > .big { background: #ffd27a; color: #1a1f4a; font-weight: 700; } .tools > .big:hover { background: #ffe0a0; }
-.tools input[type="month"], .tools input[type="date"] { background: none; border: 0; border-bottom: 1px solid var(--soft); padding: 2px; }
 .tools .dots { padding: 0 9px; }
 details { position: relative; } summary { list-style: none; cursor: pointer; } summary::-webkit-details-marker { display: none; }
 .menu { position: absolute; right: 0; top: 42px; width: 224px; background: var(--face); box-shadow: var(--lift); border-radius: 3px; padding: 5px; }
