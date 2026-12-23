@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS assets (
   src_url   TEXT,
   ocr_text  TEXT,
   position  INTEGER NOT NULL DEFAULT 0,
-  media_url   TEXT,                          -- video: where it streams from (never downloaded)
+  media_url   TEXT,                          -- video: where it streams from (never downloaded); Instagram: instagram:<code>:<slide>
   loop_path   TEXT,                          -- gif: the small looping MP4, relative to storage/originals
   duration_ms INTEGER,                       -- video length, for the card badge
   UNIQUE(item_id, sha256)

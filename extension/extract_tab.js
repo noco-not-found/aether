@@ -1,5 +1,6 @@
 // Shared by the popup and the right-click menu: run the page extractor inside a tab.
 import { xMedia, mediaFor } from "./xmedia.js";
+import { addIgMedia } from "./igmedia.js";
 
 export async function extractTab(tab) {
   try {
@@ -9,6 +10,7 @@ export async function extractTab(tab) {
     const [{ result } = {}] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => window.__aetherExtract() });
     if (result) {
       if (result.embed?.provider === "x") await addXMedia(result);
+      if (result.embed?.provider === "instagram") await addIgMedia(tab.id, result);
       return result;
     }
   } catch (e) {

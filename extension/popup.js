@@ -87,7 +87,7 @@ function renderPreview() {
 function buildOptions(x) {
   const out = [];
   for (const g of x.images || []) {
-    const m = mediaFor(x.media, g);  // X: video posters stream when played, GIFs loop like pictures
+    const m = mediaFor(x.media, g);  // X, Instagram: video posters stream when played, GIFs loop like pictures
     out.push({ group: g, thumb: g[g.length - 1], label: m ? (m.kind === "video" ? "Video (plays online)" : "GIF (loops)") : "",
                media: m?.kind || "", selected: true });
   }

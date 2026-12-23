@@ -13,7 +13,7 @@
 (() => {
   // Versioned so that a tab which still holds an older copy (after the extension is reloaded)
   // gets the new one instead of silently keeping the old behaviour.
-  const VERSION = 6;
+  const VERSION = 7;
   if (window.__aetherVersion === VERSION) return;
   window.__aetherVersion = VERSION;
 
@@ -148,29 +148,35 @@
   }
 
   // ----------------------------------------------------------- Instagram
+  // Link, type and best guesses from the page. igmedia.js then replaces the guesses with the post's own
+  // data; they only stay for posts Instagram won't show without a login (private accounts).
   function instagram() {
     const m = location.pathname.match(/\/(p|reels?|tv)\/([\w-]+)/);
     if (!m) return null;
     const kind = m[1].startsWith("reel") ? "reel" : m[1];
     const code = m[2];
     const art = document.querySelector("article") || document;
+    // moving around inside Instagram leaves the first page's og: tags in place: trust only this post's
+    const named = [meta("og:url"), document.querySelector('link[rel="canonical"]')?.href].filter(Boolean);
+    const fresh = !named.length || named.some((u) => u.includes(`/${code}`));
+    const other = (el) => { const c = el.closest("a[href]")?.getAttribute("href").match(/\/(?:p|reels?|tv)\/([\w-]+)/)?.[1]; return c && c !== code; };
     const imgs = [...art.querySelectorAll("img")]
-      .filter((i) => i.naturalWidth >= 300 && !/profile picture/i.test(i.alt || ""))
+      .filter((i) => i.naturalWidth >= 300 && !/profile picture/i.test(i.alt || "") && !other(i))
       .sort((a, b) => b.naturalWidth * b.naturalHeight - a.naturalWidth * a.naturalHeight)
       .map((i) => i.currentSrc || i.src);
     const poster = art.querySelector("video[poster]")?.poster;
-    const og = meta("og:image");
+    const og = fresh ? meta("og:image") : "";
     const images = uniq([poster, ...imgs.slice(0, 1), og]).map((u) => [u]);
-    const ogDesc = meta("og:description");
+    const ogDesc = fresh ? meta("og:description") : "";
     const caption = text(art.querySelector("h1")) || (ogDesc.match(/:\s*[“"](.*)[”"]\.?\s*$/s)?.[1] || "");
     const author =
-      meta("og:title").match(/^(.*?) on Instagram/)?.[1] ||
+      (fresh && meta("og:title").match(/^(.*?) on Instagram/)?.[1]) ||
       text(document.querySelector("header a")) ||
-      location.pathname.split("/").filter(Boolean)[0] || "";
+      location.pathname.match(/^\/([\w.]+)\/(?:p|reels?|tv)\//)?.[1] || "";
     return {
       original_url: `https://www.instagram.com/${kind}/${code}/`,
       type: kind === "reel" ? "video" : "post",
-      title: caption ? caption.slice(0, 100) : `${author} on Instagram`,
+      title: caption ? caption.slice(0, 100) : author ? `${author} on Instagram` : "Instagram post",
       author,
       text: clean(caption),
       images: images.slice(0, 1),

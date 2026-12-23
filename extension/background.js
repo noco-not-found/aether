@@ -196,7 +196,7 @@ async function collectFiles(tabId, p) {
     files.push({ blob, name }); kinds.push(kind); srcs.push(src); media.push(mediaUrl); durations.push(ms);
   };
   for (const group of (p.images || []).slice(0, MAX_IMAGES)) {
-    const m = mediaFor(p.media, group);  // X: this picture is a video or GIF poster
+    const m = mediaFor(p.media, group);  // this picture is the poster of an X/Instagram video or an X GIF
     for (const url of group) {
       const blob = await fetchImage(tabId, url);
       if (!blob) continue;

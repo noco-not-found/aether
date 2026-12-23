@@ -339,6 +339,41 @@ def test_x_video_rejects_foreign_stream_hosts_and_fake_loops(client):
     assert a[1]["kind"] == "gif" and a[1]["loop"] is None            # poster kept, fake MP4 dropped
 
 
+def ig_page(media):
+    ctx = json.dumps(json.dumps({"context": {}, "gql_data": {"shortcode_media": media}}))
+    return '<script>s.handle({"a":[{"contextJSON":%s}]})</script>' % ctx
+
+
+def test_instagram_video_gets_a_fresh_link_on_each_play(client, monkeypatch):
+    from engine import igmedia
+    r = x_capture(client, ["image", "video"], [None, "instagram:DgiU4vbkW0P:1"], [png((10, 10, 10)), png((20, 200, 20))],
+                  durations=[None, 30000])
+    pic, vid = client.get(f"/api/items/{r.json()['id']}").json()["assets"]
+    assert (vid["kind"], vid["media_url"], vid["duration_ms"]) == ("video", "instagram:DgiU4vbkW0P:1", 30000)
+    mp4 = "https://instagram.fdel29-1.fna.fbcdn.net/o1/v/a.mp4?oe=1"
+    kids = lambda u: {"shortcode": "DgiU4vbkW0P", "edge_sidecar_to_children": {"edges": [{"node": {}}, {"node": {"video_url": u}}]}}
+    asked = []
+    serve = lambda html: monkeypatch.setattr(igmedia, "fetch_embed", lambda code: asked.append(code) or html)
+    serve(ig_page(kids(mp4)))
+    assert client.get(f"/api/assets/{vid['id']}/stream").json() == {"url": mp4}
+    assert asked == ["DgiU4vbkW0P"]
+    assert client.get(f"/api/assets/{pic['id']}/stream").status_code == 404
+    for bad in (ig_page(kids("https://evil.example/a.mp4")), ig_page(kids("https://evilfbcdn.net/a.mp4")), ig_page(kids(None)), "<html>log in"):
+        serve(bad)
+        assert client.get(f"/api/assets/{vid['id']}/stream").status_code == 410
+
+    def down(code):
+        raise igmedia.httpx.ConnectError("offline")
+    monkeypatch.setattr(igmedia, "fetch_embed", down)
+    assert client.get(f"/api/assets/{vid['id']}/stream").status_code == 502
+
+
+def test_malformed_instagram_references_are_just_pictures(client):
+    r = x_capture(client, ["video"], ["instagram:../../x:0"], [png((10, 10, 10))])
+    a = client.get(f"/api/items/{r.json()['id']}").json()["assets"][0]
+    assert a["kind"] == "image" and a["media_url"] is None
+
+
 def test_resaving_an_old_x_post_upgrades_its_poster(client):
     poster = png((10, 10, 10))
     first = x_capture(client, ["image"], [None], [poster])           # saved before videos were understood

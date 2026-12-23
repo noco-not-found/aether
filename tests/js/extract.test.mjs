@@ -171,6 +171,20 @@ test("instagram reel: canonical permalink, caption, poster", async () => {
   assert.equal(r.images[0][0], "https://scontent.cdninstagram.com/poster.jpg");
 });
 
+test("instagram: after in-app navigation, stale og: tags and other posts' thumbnails are ignored", async () => {
+  const r = await extract("https://www.instagram.com/reels/Dnew456/", `<html><head>
+    <meta property="og:url" content="https://www.instagram.com/p/Aold123/">
+    <meta property="og:title" content="Old One on Instagram: &quot;old&quot;">
+    <meta property="og:description" content="5 likes - old: &quot;old caption&quot;">
+    <meta property="og:image" content="https://scontent.cdninstagram.com/old.jpg"></head><body><main>
+    <video src="blob:https://www.instagram.com/1"></video>
+    <a href="/someone/p/Aold123/"><img width="640" height="640" src="https://scontent.cdninstagram.com/more.jpg"></a></main></body></html>`);
+  assert.equal(r.original_url, "https://www.instagram.com/reel/Dnew456/");
+  assert.deepEqual(r.images, []);
+  assert.equal(r.text, "");
+  assert.equal(r.title, "Instagram post"); // not "reels on Instagram"
+});
+
 // -------------------------------------------------------------- pinterest
 test("pinterest: upgrades the 736x thumbnail to /originals/", async () => {
   const r = await extract("https://in.pinterest.com/pin/123456/?utm_medium=x", `<html><head><meta property="og:description" content="Brutalist poster"></head><body>

@@ -877,7 +877,7 @@ async function openDetail(id) {
     ${it.author ? `<div class="muted">${esc(it.author)}</div>` : ""}
     <div class="row">
       <a href="${esc(it.url)}" target="_blank" rel="noopener noreferrer"><button>Open original ↗</button></a>
-      ${hasEmbed ? `<button class="ghost" id="dPlay">${it.embed.provider === "x" ? "Show X post" : "▶ Play in app"}</button>` : ""}
+      ${hasEmbed ? `<button class="ghost" id="dPlay">${{ x: "Show X post", instagram: "Show Instagram post" }[it.embed.provider] || "▶ Play in app"}</button>` : ""}
       ${state.view === "graph" ? '<button class="ghost" id="dFocus" title="Show only this item and what is linked to it">Focus in graph</button>' : ""}
       <button class="danger" id="dDelete">Delete</button>
     </div>
@@ -971,19 +971,36 @@ function assetHTML(a, i) {
   if (a.kind === "gif" && a.loop)
     return `<video class="hero" src="${esc(a.loop)}" poster="${esc(a.url)}" muted loop playsinline ${calm() ? "controls" : "autoplay"} style="${ratio}"></video>`;
   if (a.kind === "video" && a.media_url)
-    return `<button class="vposter" data-vplay="${i}" style="${ratio}" title="Play (streams from X, needs internet)">
+    return `<button class="vposter" data-vplay="${i}" style="${ratio}" title="Play (streams from ${videoSite(a)}, needs internet)">
       <img src="${esc(a.url)}" alt="" loading="lazy"><span class="bigplay">▶</span>
       <span class="vinfo">${a.duration_ms ? fmtDur(a.duration_ms) + " · " : ""}plays online</span></button>`;
   return `<img class="hero" src="${esc(a.url)}" alt="" loading="lazy" style="${ratio}">`;
 }
 
-// Stream an X video in place of its poster. It plays inside a tiny frame that sends no referrer:
+const isIg = (a) => /^instagram:/.test(a.media_url || "");
+const videoSite = (a) => isIg(a) ? "Instagram" : "X";
+
+// Stream an X or Instagram video in place of its poster. It plays inside a tiny frame that sends no referrer:
 // X's video server refuses requests that say they come from 127.0.0.1, and YouTube's player needs the
 // referrer the rest of the app sends, so the rule is set only here.
-function playVideo(btn, a, url) {
+async function playVideo(btn, a, url) {
+  const info = btn.querySelector(".vinfo");
   if (!navigator.onLine) {
-    btn.querySelector(".vinfo").textContent = "You're offline: this video plays from X once you're connected";
+    info.textContent = `You're offline: this video plays from ${videoSite(a)} once you're connected`;
     return;
+  }
+  let src = a.media_url;
+  if (isIg(a)) { // Instagram's links expire within a day, so the engine gets a fresh one each time
+    if (btn.disabled) return;
+    btn.disabled = true;
+    info.textContent = "Loading from Instagram\u2026";
+    try { src = (await api(`/assets/${a.id}/stream`)).url; } catch (e) {
+      info.textContent = e.status === 410 ? "Instagram no longer shares this video (deleted or private). Try \u201cOpen original\u201d."
+        : "Couldn't reach Instagram. Click to try again.";
+      btn.disabled = false;
+      return;
+    }
+    if (!btn.isConnected) return; // closed meanwhile
   }
   const f = document.createElement("iframe");
   f.className = "vplayer";
@@ -993,8 +1010,8 @@ function playVideo(btn, a, url) {
   f.title = "Video";
   f.srcdoc = `<!doctype html><meta name="referrer" content="no-referrer"><style>html,body{margin:0;height:100%;background:#000}
     video{width:100%;height:100%;object-fit:contain;display:block}p{color:#ddd;font:14px/1.5 system-ui,sans-serif;padding:16px;margin:0}a{color:#9cf}</style>
-    <video src="${esc(a.media_url)}" poster="${esc(location.origin + a.url)}" controls autoplay playsinline></video>
-    <script>document.querySelector("video").onerror=()=>{document.body.innerHTML='<p>This video can\u2019t be played here. It may have been deleted, or you may be offline.<br><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open the post on X</a></p>'}<\/script>`;
+    <video src="${esc(src)}" poster="${esc(location.origin + a.url)}" controls autoplay playsinline></video>
+    <script>document.querySelector("video").onerror=()=>{document.body.innerHTML='<p>This video can\u2019t be played here. It may have been deleted, or you may be offline.<br><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open the post on ${videoSite(a)}</a></p>'}<\/script>`;
   btn.replaceWith(f);
 }
 

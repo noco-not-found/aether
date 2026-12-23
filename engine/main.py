@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field, ValidationError
 from . import __version__, desktop, jobs, models, repo
 from . import cases as cases_mod
 from . import graph as graph_mod
+from . import igmedia
 from .cluster import Clusterer
 from .config import FROZEN, Paths, bundle_dir, default_port, default_root, load_token
 from .db import DB
@@ -264,7 +265,7 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
                 continue
             seen.add(pi.sha256)
             media = at(m.asset_media, idx)
-            if kind == "video" and not (media and media.startswith(VIDEO_HOSTS)):
+            if kind == "video" and not (media and (media.startswith(VIDEO_HOSTS) or igmedia.is_ref(media))):
                 kind = "image"  # a video we can't play is just its poster
             entry = {
                 "pi": pi, "kind": kind if kind in ("screenshot", "video", "gif") else "image",
@@ -381,6 +382,20 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
             (item_id,)).fetchone()
         item["cluster"] = {"id": row["id"], "name": row["name"]} if row else None
         return item
+
+    @api.get("/assets/{asset_id}/stream")
+    def stream_link(asset_id: int):
+        """Where a saved Instagram video plays from right now (its links expire within a day)."""
+        row = db.conn().execute("SELECT media_url FROM assets WHERE id=?", (asset_id,)).fetchone()
+        if row is None or not igmedia.is_ref(row["media_url"]):
+            raise HTTPException(status_code=404, detail="not found")
+        try:
+            url = igmedia.resolve(row["media_url"])
+        except igmedia.httpx.HTTPError:
+            raise HTTPException(status_code=502, detail="unreachable")
+        if not url:
+            raise HTTPException(status_code=410, detail="gone")
+        return {"url": url}
 
     @api.get("/items/{item_id}/related")
     def related(item_id: int, limit: int = Query(12, ge=1, le=50), visual: float = Query(0.5, ge=0, le=1)):
