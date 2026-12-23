@@ -1,6 +1,6 @@
 // Service worker: right-click menu, image download, multipart upload, offline queue.
 // Work lives here (not in the popup) so a capture survives the popup closing mid-save.
-import { getConfig, postCapture } from "./api.js";
+import { getConfig, postCapture, version } from "./api.js";
 import * as queue from "./queue.js";
 import { extractTab, upgradeImage, locateInTab } from "./extract_tab.js";
 import { mediaFor, fetchLoop } from "./xmedia.js";
@@ -8,7 +8,15 @@ import { mediaFor, fetchLoop } from "./xmedia.js";
 const MAX_IMAGES = 8;
 const MAX_BYTES = 30 * 1024 * 1024;
 
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg?.type === "moment") {       // from content/youtube.js
+    saveMoment(sender.tab, msg).then(sendResponse).catch((e) => sendResponse({ ok: false, error: String(e?.message || e) }));
+    return true;
+  }
+  if (msg?.type === "grab-moment") {  // from the popup
+    grabMoment(msg.tabId).then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
+    return true;
+  }
   if (msg?.type === "save") {
     handleSave(msg).then(sendResponse).catch((e) => sendResponse({ ok: false, error: String(e?.message || e) }));
     return true;
@@ -22,7 +30,34 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 chrome.alarms.create("drain", { periodInMinutes: 1 });
 chrome.alarms.onAlarm.addListener((a) => a.name === "drain" && drainQueue());
 chrome.runtime.onStartup.addListener(drainQueue);
-chrome.runtime.onInstalled.addListener(() => { setupMenus(); drainQueue(); });
+chrome.runtime.onInstalled.addListener(() => { setupMenus(); drainQueue(); readyOpenTabs(); });
+chrome.commands.onCommand.addListener((cmd, tab) => { if (cmd === "save-moment" && tab?.id != null) grabMoment(tab.id).catch(() => toast(tab.id, "Moments work on YouTube videos.", "bad")); });
+
+// ----------------------------------------------------------- YouTube moments
+const isYouTube = (url) => /^https?:\/\/([\w-]+\.)*youtube\.com\//.test(url || "");
+const momentScript = (tabId) => chrome.scripting.executeScript({ target: { tabId }, files: ["content/youtube.js"] });
+// pages that were already open when the extension was installed or updated
+async function readyOpenTabs() { for (const t of await chrome.tabs.query({ url: "*://*.youtube.com/*" })) momentScript(t.id).catch(() => {}); }
+async function grabMoment(tabId) {
+  if (!isYouTube((await chrome.tabs.get(tabId)).url)) throw new Error("not YouTube");
+  await momentScript(tabId);          // does nothing if it is already there
+  await chrome.tabs.sendMessage(tabId, { type: "grab" });
+}
+/** One second of a video: the video itself (as always) plus the frame. `again` only adds a note and tags. */
+async function saveMoment(tab, { id, at, frame, note, tags, again }) {
+  if (!(await getConfig()).token) return { ok: false, error: "Click the Aether toolbar icon and paste your token first." };
+  const meta = { original_url: `https://www.youtube.com/watch?v=${id}`, type: "video", moment_s: at, note: note || null, tags: tags || [],
+    embed: { provider: "youtube", id }, asset_kinds: [], asset_srcs: [], asset_media: [], asset_durations: [], captured_at: Math.floor(Date.now() / 1000) };
+  const v = await version();            // an app from before moments would file the frame as a second picture of the video
+  if (v && (v[0] < 1 || (v[0] === 1 && v[1] < 4))) return { ok: false, error: "Moments need Aether 1.4 or newer. Update the app first." };
+  if (again) return send(meta, []);
+  const x = await extractTab(tab);
+  if (x.embed?.id !== id) return { ok: false, error: "The video changed. Try again." };
+  const got = await collectFiles(tab.id, { images: x.images, type: "video", autoShot: false });
+  if (frame) { got.files.push({ blob: await (await fetch(frame)).blob(), name: "frame.jpg" }); got.kinds.push("frame"); got.srcs.push(""); got.media.push(null); got.durations.push(null); }
+  return send({ ...meta, title: x.title || null, author: x.author || null, text: x.text || null,
+    asset_kinds: got.kinds, asset_srcs: got.srcs, asset_media: got.media, asset_durations: got.durations }, got.files);
+}
 
 // ------------------------------------------------------------ right-click
 function setupMenus() {

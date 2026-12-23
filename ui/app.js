@@ -202,7 +202,7 @@ function makeCard(it, L) {
       <button class="pick" data-pick title="Select">✓</button></div>
     <div class="meta">
       <div class="title">${esc(it.title || it.url)}</div>
-      <div class="sub">${esc([it.author, when].filter(Boolean).join(" · "))}</div>
+      <div class="sub">${esc([it.author, it.moments ? `${it.moments} moment${it.moments === 1 ? "" : "s"}` : "", when].filter(Boolean).join(" · "))}</div>
       <div class="chips-row">${chips}</div>
     </div>`;
   return el;
@@ -744,6 +744,7 @@ function updateGInfo() {
   else if (g.vectors < g.nodes.length) notes.push(`${g.nodes.length - g.vectors} still being indexed`);
   if (g.truncated) notes.push("showing the first " + g.nodes.length);
   const shown = g.nodes.length - gv.gone.size, arrows = gv.manualCount();
+  const mo = g.nodes.filter((n) => n.video).length; if (mo) notes.push(`${mo} video moment${mo === 1 ? "" : "s"}`);
   $("gInfo").textContent = `${shown} items \u00b7 ${g.similar.length} similarity \u00b7 ${g.tagged.length} tag links` +
     (arrows ? ` \u00b7 ${arrows} arrow${arrows === 1 ? "" : "s"}` : "") + (notes.length ? " \u00b7 " + notes.join(" \u00b7 ") : "");
 }
@@ -818,7 +819,7 @@ async function loadGraph() {
     resized: (id, scale) => savePicSize(id, scale),
     linkSel: (n) => { state.linkSel = n; renderGStatus(); },
     tip: (n, links) => `${n.thumb ? `<img src="${esc(n.thumb)}" alt="">` : ""}<b>${esc(n.title)}</b>
-      <span class="muted small">${esc(n.source)} \u00b7 ${links} link${links === 1 ? "" : "s"}${n.cluster !== null ? " \u00b7 " + esc(topicName(n.cluster)) : ""}</span>`,
+      ${n.of && n.of !== n.title ? `<span class="muted small">${esc(n.of)}</span><br>` : ""}<span class="muted small">${esc(n.source)} \u00b7 ${links} link${links === 1 ? "" : "s"}${n.cluster !== null ? " \u00b7 " + esc(topicName(n.cluster)) : ""}</span>`,
   });
   gv.setOpts(lookOpts());
   gv.setSizes(picSizes());
@@ -855,12 +856,12 @@ async function storageInfo() {
 new MutationObserver(() => { if ($("setup").open) storageInfo(); }).observe($("setup"), { attributes: true, attributeFilter: ["open"] });
 
 // ---------------------------------------------------------------- detail
-function embedHTML(emb, url) {
+function embedHTML(emb, url, at = null) {
   if (!emb) return "";
   if (!navigator.onLine) return `<p class="muted">Playback needs an internet connection. <a href="${esc(url)}" target="_blank" rel="noopener">Open original</a></p>`;
   const id = encodeURIComponent(emb.id).replace(/%2F/g, "/");
   if (emb.provider === "youtube")
-    return `<iframe src="https://www.youtube-nocookie.com/embed/${id}?rel=0" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"
+    return `<iframe src="https://www.youtube-nocookie.com/embed/${id}?rel=0${at != null ? `&start=${at}&autoplay=1` : ""}" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"
       allow="accelerometer; autoplay; clipboard-write; encrypted-media; picture-in-picture"></iframe>`;
   if (emb.provider === "instagram")
     return `<iframe class="tall" src="https://www.instagram.com/${id}/embed" loading="lazy" allowfullscreen></iframe>`;
@@ -887,6 +888,13 @@ async function openDetail(id) {
   let it;
   try { it = await api("/items/" + id); } catch { d.innerHTML = "<p>Couldn't load this item.</p>"; return; }
   if (state.openId !== id) return;
+  let moment = null;                       // a moment opens its video, at that moment
+  if (it.parent_id) {
+    moment = id; id = it.parent_id;
+    try { it = await api("/items/" + id); } catch { d.innerHTML = "<p>Couldn't load this item.</p>"; return; }
+    if (state.openId !== moment) return;
+    state.openId = id;
+  }
   const when = new Date(it.created_at * 1000).toLocaleString();
   const hasEmbed = !!it.embed, own = it.source === "file" ? it.assets[0]?.file : null;
   d.innerHTML = `
@@ -908,6 +916,7 @@ async function openDetail(id) {
     ${own ? `<p class="muted small">${esc(own.name)}, ${AetherFiles.size(own.size)}, ${own.linked ? "linked, not copied" : "copied into your library"}</p>` : ""}
     ${own?.missing ? `<p class="fmissing"><b>This file was moved or deleted.</b> Find it on your PC and drop it here to reconnect it.</p>` : ""}
     <div class="embed" id="dEmbed"></div>
+    ${it.moments?.length ? `<h4>Moments</h4><ol id="dMoments" class="moments"></ol>` : ""}
     ${it.assets.map((a, i) => `${assetHTML(a, i)}
         ${a.ocr_text ? `<div class="ocr"><b>Text in image:</b> ${esc(a.ocr_text.slice(0, 400))}</div>` : ""}`).join("")}
     ${it.text ? `<div class="body">${esc(it.text.slice(0, 20000))}</div>` : ""}
@@ -930,6 +939,7 @@ async function openDetail(id) {
       `<span class="chip ${t.origin === "auto" ? "auto" : ""}">${esc(t.name)} <button data-rm="${esc(t.name)}" aria-label="Remove tag ${esc(t.name)}">×</button></span>`).join("") || '<span class="muted">No tags yet</span>';
   };
   drawTags();
+  if (it.moments?.length) momentsList(it, moment);
 
   // Suggestions and related items come from the models; the drawer works without them.
   const drawSuggest = async () => {
@@ -965,7 +975,7 @@ async function openDetail(id) {
     loadFacets();
   };
   $("dClose").onclick = closeDetail;
-  if ($("dFocus")) $("dFocus").onclick = () => focusOn(id);
+  if ($("dFocus")) $("dFocus").onclick = () => focusOn(moment ?? it.moments?.[0]?.id ?? id);
   if ($("dLinks")) $("dLinks").onclick = (e) => {
     const o = e.target.closest("[data-open]"), u = e.target.closest("[data-unlink]");
     if (u) { const [dir, other] = u.dataset.unlink.split(":"); const o2 = Number(other); dir === "to" ? removeLink(id, o2) : removeLink(o2, id); }
@@ -979,7 +989,8 @@ async function openDetail(id) {
   };
   $("dNote").onblur = (e) => { if (e.target.value !== (it.note || "")) patch({ note: e.target.value }); };
   $("dDelete").onclick = async () => {
-    if (!confirm("Delete this item? This cannot be undone.")) return;
+    const n = it.moments?.length;
+    if (!confirm(n ? `Delete this video and its ${n} moment${n === 1 ? "" : "s"}? This cannot be undone.` : "Delete this item? This cannot be undone.")) return;
     await api("/items/" + id, { method: "DELETE" });
     closeDetail();
     refresh();
@@ -1005,6 +1016,41 @@ async function openDetail(id) {
     $("dEmbed").innerHTML = embedHTML(it.embed, it.url);
     if (it.embed.provider === "x") mountXEmbed(it.embed.id);
   };
+}
+
+// The seconds you saved in a video: click a frame to play from there; note and tags are the moment's own.
+function momentsList(it, open) {
+  const box = $("dMoments"), of = (e) => it.moments.find((m) => m.id === Number(e.target.closest("[data-m]")?.dataset.m));
+  const chips = (m) => m.tags.map((t) => `<span class="chip">${esc(t)} <button data-mrm="${esc(t)}" aria-label="Remove tag ${esc(t)}">\u00d7</button></span>`).join("");
+  box.innerHTML = it.moments.map((m) => `<li data-m="${m.id}" class="${m.id === open ? "on" : ""}">
+    <button class="mplay" title="Play from ${m.clock}"${m.color ? ` style="background-color:${esc(m.color)}"` : ""}>${m.thumb ? `<img src="${esc(m.thumb)}" alt="" loading="lazy">` : ""}<b>${m.clock}</b></button>
+    <div><textarea rows="1" placeholder="Note" aria-label="Note at ${m.clock}">${esc(m.note || "")}</textarea>
+      <span class="mtags">${chips(m)}</span><input list="taglist" placeholder="Add tag" aria-label="Add a tag at ${m.clock}" autocomplete="off">
+      <button class="mdel" title="Delete this moment">Delete</button></div></li>`).join("");
+  const play = (m) => { $("dEmbed").innerHTML = embedHTML(it.embed, m.url, m.at_s); $("dEmbed").scrollIntoView({ block: "nearest", behavior: calm() ? "auto" : "smooth" });
+    for (const li of box.children) li.classList.toggle("on", Number(li.dataset.m) === m.id); };
+  const patch = async (m, body, li) => {
+    let r; try { r = await api("/items/" + m.id, { method: "PATCH", body }); } catch { toast("Couldn't save that."); return; }
+    m.note = r.note; m.tags = r.tags.map((t) => t.name); li.querySelector(".mtags").innerHTML = chips(m); loadFacets();
+  };
+  box.onclick = async (e) => {
+    const m = of(e), li = e.target.closest("[data-m]"); if (!m) return;
+    if (e.target.closest(".mplay")) play(m);
+    else if (e.target.closest("[data-mrm]")) patch(m, { remove_tags: [e.target.closest("[data-mrm]").dataset.mrm] }, li);
+    else if (e.target.closest(".mdel")) {
+      if (!confirm(`Delete the moment at ${m.clock}? The video stays.`)) return;
+      try { await api("/items/" + m.id, { method: "DELETE" }); } catch { toast("Couldn't delete it."); return; }
+      if (state.view === "graph") loadGraph(); else refresh();
+      openDetail(it.id);
+    }
+  };
+  box.addEventListener("focusout", (e) => { const m = of(e); if (e.target.tagName === "TEXTAREA" && m && e.target.value !== (m.note || "")) patch(m, { note: e.target.value }, e.target.closest("[data-m]")); });
+  box.onkeydown = (e) => {
+    if (e.key !== "Enter") return; const m = of(e);
+    if (e.target.tagName === "INPUT" && e.target.value.trim()) { patch(m, { add_tags: e.target.value.split(",") }, e.target.closest("[data-m]")); e.target.value = ""; }
+    else if (e.target.tagName === "TEXTAREA" && !e.shiftKey) { e.preventDefault(); e.target.blur(); }
+  };
+  if (open != null) box.querySelector(".on")?.scrollIntoView({ block: "center" });
 }
 
 // One picture in the item window: a plain picture, a GIF that loops, or the poster of an online video.

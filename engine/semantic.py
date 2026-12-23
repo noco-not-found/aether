@@ -81,12 +81,12 @@ class Semantic:
 
     # -------------------------------------------------------------- sync
     def _payload(self, c, item_id: int):
-        r = c.execute("SELECT title, text, note FROM items WHERE id=?", (item_id,)).fetchone()
+        r = c.execute("SELECT title, text, note, parent_id FROM items WHERE id=?", (item_id,)).fetchone()
         if r is None:
             return None, None
         ocr = " ".join(x[0] for x in c.execute(
             "SELECT ocr_text FROM assets WHERE item_id=? AND ocr_text IS NOT NULL AND ocr_text != ''", (item_id,)))
-        title = r["title"] or ""
+        title = "" if r["parent_id"] else r["title"] or ""     # moments of one video would all look alike by title
         body = [r["note"], (r["text"] or "")[:TEXT_CHARS], ocr[:OCR_CHARS] if len(ocr.strip()) >= 15 else ""]
         if GENERIC_TITLE.match(title) and not any(p and p.strip() for p in body):
             title = ""

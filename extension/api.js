@@ -16,6 +16,11 @@ export async function health() {
   return r.ok;
 }
 
+/** [major, minor] of the running app, or null while it is off (saves are queued then). */
+export async function version() {
+  try { return (await (await fetch(`${(await getConfig()).base}/api/health`, { cache: "no-store" })).json()).version.split(".").map(Number); } catch { return null; }
+}
+
 export async function fetchTags() {
   const { base, token } = await getConfig();
   const r = await fetch(`${base}/api/tags`, { headers: { "X-Aether-Token": token } });

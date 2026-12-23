@@ -78,7 +78,9 @@ def prune_tags(c: sqlite3.Connection) -> None:
 def list_tags(c: sqlite3.Connection) -> list[dict]:
     hidden = set(hidden_tags(c))
     rows = c.execute(
-        "SELECT t.name, COUNT(*) AS n FROM tags t JOIN item_tags it ON it.tag_id=t.id "
+        # a video with two moments tagged the same is one card in the library, so it counts once
+        "SELECT t.name, COUNT(DISTINCT COALESCE(i.parent_id, i.id)) AS n FROM tags t JOIN item_tags it ON it.tag_id=t.id "
+        "JOIN items i ON i.id=it.item_id "
         "GROUP BY t.id ORDER BY n DESC, t.name"
     ).fetchall()
     return [{"name": r["name"], "count": r["n"], "hidden": r["name"] in hidden} for r in rows]
@@ -115,7 +117,7 @@ def set_hidden_tags(c: sqlite3.Connection, names: Iterable[str]) -> list[str]:
 
 # ---------------------------------------------------------------- full text
 def reindex(c: sqlite3.Connection, item_id: int) -> None:
-    row = c.execute("SELECT title, text, author FROM items WHERE id=?", (item_id,)).fetchone()
+    row = c.execute("SELECT title, text, author, note, parent_id FROM items WHERE id=?", (item_id,)).fetchone()
     c.execute("DELETE FROM items_fts WHERE rowid=?", (item_id,))
     if not row:
         return
@@ -134,6 +136,8 @@ def reindex(c: sqlite3.Connection, item_id: int) -> None:
     )
     c.execute(
         "INSERT INTO items_fts(rowid, title, text, ocr, tags, author) VALUES (?,?,?,?,?,?)",
+        # a moment is found by its own note and tags; the video's title already finds the video
+        (item_id, "", row["note"] or "", ocr, tags, "") if row["parent_id"] else
         (item_id, row["title"] or "", row["text"] or "", ocr, tags, row["author"] or ""),
     )
 
@@ -174,6 +178,50 @@ def create_or_update_item(c: sqlite3.Connection, *, canon: str, original_url: st
     return cur.lastrowid, True
 
 
+def clock(s: int) -> str:
+    """133 -> 2:13, 3725 -> 1:02:05"""
+    h, m, s = s // 3600, s // 60 % 60, s % 60
+    return f"{h}:{m:02}:{s:02}" if h else f"{m}:{s:02}"
+
+
+def save_moment(c: sqlite3.Connection, video_id: int, at_s: int, *, note, tags, created_at: int) -> tuple[int, bool]:
+    """A second in a saved video, as an item of its own: it has its own frame, note, tags and vectors.
+    Saving the same second again adds to it."""
+    v = c.execute("SELECT * FROM items WHERE id=?", (video_id,)).fetchone()
+    canon = f"{v['url_canonical']}&t={at_s}"
+    row = c.execute("SELECT id, note FROM items WHERE url_canonical=?", (canon,)).fetchone()
+    if row:
+        if note and note not in (row["note"] or ""):
+            c.execute("UPDATE items SET note=?, updated_at=? WHERE id=?",
+                      (f"{row['note']}\n{note}" if row["note"] else note, now(), row["id"]))
+        mid = row["id"]
+    else:
+        mid = c.execute(
+            "INSERT INTO items(url_canonical, original_url, source, type, author, title, note, embed_provider, embed_id, "
+            "created_at, updated_at, parent_id, at_s) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (canon, f"{v['original_url']}&t={at_s}s", v["source"], v["type"], v["author"],
+             f"{v['title'] or 'Video'} at {clock(at_s)}", note, v["embed_provider"], v["embed_id"], created_at, now(),
+             video_id, at_s)).lastrowid
+    add_tags(c, mid, tags, "manual")
+    return mid, row is None
+
+
+def moments(c: sqlite3.Connection, video_id: int) -> list[dict]:
+    out = []
+    for r in c.execute("SELECT i.id, i.at_s, i.note, i.original_url, a.thumb, a.path, a.w, a.h, a.color FROM items i "
+                       "LEFT JOIN assets a ON a.id=(SELECT id FROM assets WHERE item_id=i.id ORDER BY position, id LIMIT 1) "
+                       "WHERE i.parent_id=? ORDER BY i.at_s", (video_id,)).fetchall():
+        out.append({"id": r["id"], "at_s": r["at_s"], "clock": clock(r["at_s"]), "note": r["note"], "url": r["original_url"],
+                    "thumb": f"/files/thumbs/{r['thumb']}" if r["thumb"] else None, "color": r["color"],
+                    "tags": [t[0] for t in c.execute("SELECT t.name FROM item_tags it JOIN tags t ON t.id=it.tag_id "
+                                                     "WHERE it.item_id=? ORDER BY t.name", (r["id"],))]})
+    return out
+
+
+def moment_ids(c: sqlite3.Connection, item_id: int) -> list[int]:
+    return [r[0] for r in c.execute("SELECT id FROM items WHERE parent_id=?", (item_id,))]
+
+
 def _card(r: sqlite3.Row) -> dict:
     return {
         "id": r["id"], "title": r["title"], "source": r["source"], "type": r["type"],
@@ -187,33 +235,52 @@ def _card(r: sqlite3.Row) -> dict:
         "loop": f"/files/originals/{quote(r['loop_path'])}" if r["media"] == "gif" and r["loop_path"] else None,
         "duration_ms": r["duration_ms"] if r["media"] in ("video", "movie", "audio") else r["vid_ms"],
         "ext": r["file_name"].rsplit(".", 1)[-1].lower() if r["file_name"] else None,
+        "parent_id": r["parent_id"], "at_s": r["at_s"], "moments": r["n_moments"],
     }
 
 
 def list_items(c: sqlite3.Connection, *, q=None, tags=(), source=None, type_=None,
-               limit=200, offset=0, sort="new", only_ids=None, cluster=None, hide=()) -> dict:
+               limit=200, offset=0, sort="new", only_ids=None, cluster=None, hide=(), moments=False) -> dict:
     """`only_ids` restricts to those items AND keeps that order (ranked results: search by meaning,
     related items). `cluster` restricts to one cluster (0 = items that fit none). `hide`: hidden tags;
-    items with any of them are left out, except for the ones among `tags` being filtered on."""
+    items with any of them are left out, except for the ones among `tags` being filtered on.
+
+    Moments (seconds saved in a video): in the library a video is one card, and what matches one of its
+    moments finds the video. With `moments` (the graph) it is the other way round: a video that has
+    moments is replaced by them, all of them if the video matches, else just the ones that do."""
     joins, where, params = "", [], []
+    HID = "SELECT it.item_id FROM item_tags it JOIN tags t ON t.id=it.tag_id WHERE t.name IN ({})"
     ranked: list[int] = []
     if only_ids is not None:
         ranked = [int(i) for i in only_ids][:1000]
         if not ranked:
             return {"items": [], "total": 0}
-        where.append(f"i.id IN ({','.join('?' * len(ranked))})")
-        params += ranked
+        ph = ",".join("?" * len(ranked))
+        if moments:
+            where.append(f"(i.id IN ({ph}) OR i.parent_id IN ({ph}))")
+            params += ranked + ranked
+        else:                       # a moment's place in the ranking goes to its video
+            up = {r[0]: r[1] for r in c.execute(f"SELECT id, parent_id FROM items WHERE id IN ({ph}) AND parent_id IS NOT NULL", ranked)}
+            ranked = list(dict.fromkeys(up.get(i, i) for i in ranked))
+            where.append(f"i.id IN ({','.join('?' * len(ranked))})")
+            params += ranked
     if cluster is not None:
         if cluster == 0:
-            where.append("i.id NOT IN (SELECT item_id FROM item_clusters WHERE cluster_id IS NOT NULL)")
+            where.append("COALESCE(i.parent_id, i.id) NOT IN (SELECT item_id FROM item_clusters WHERE cluster_id IS NOT NULL)")
         else:
-            where.append("i.id IN (SELECT item_id FROM item_clusters WHERE cluster_id=?)")
+            where.append("COALESCE(i.parent_id, i.id) IN (SELECT item_id FROM item_clusters WHERE cluster_id=?)")
             params.append(cluster)
     fts = fts_query(q)
-    if fts:
-        joins = "JOIN items_fts ON items_fts.rowid = i.id"
-        where.append("items_fts MATCH ?")
-        params.append(fts)
+    pre: list = []                  # parameters of the join, which comes before the WHERE
+    if fts and moments:
+        where.append("(i.id IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?) OR "
+                     "i.parent_id IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?))")
+        params += [fts, fts]
+    elif fts:
+        joins = ("JOIN (WITH f AS MATERIALIZED (SELECT rowid AS rid, bm25(items_fts) AS score FROM items_fts WHERE items_fts MATCH ?) "
+                 "SELECT COALESCE(x.parent_id, x.id) AS iid, MIN(f.score) AS score FROM f JOIN items x ON x.id=f.rid GROUP BY 1) hit "
+                 "ON hit.iid = i.id")
+        pre.append(fts)
     if source:
         where.append("i.source=?")
         params.append(source)
@@ -223,43 +290,55 @@ def list_items(c: sqlite3.Connection, *, q=None, tags=(), source=None, type_=Non
     names = [n for n in (normalize_tag(t) for t in tags) if n]
     if names:
         ph = ",".join("?" * len(names))
-        where.append(
-            "i.id IN (SELECT it.item_id FROM item_tags it JOIN tags t ON t.id=it.tag_id "
-            f"WHERE t.name IN ({ph}) GROUP BY it.item_id HAVING COUNT(DISTINCT t.id)=?)"
-        )
-        params += names + [len(names)]
+        has = ("SELECT it.item_id FROM item_tags it JOIN tags t ON t.id=it.tag_id "
+               f"WHERE t.name IN ({ph}) GROUP BY it.item_id HAVING COUNT(DISTINCT t.id)=?")
+        where.append(f"(i.id IN ({has}) OR i.parent_id IN ({has}))" if moments else
+                     f"(i.id IN ({has}) OR i.id IN (SELECT parent_id FROM items WHERE parent_id IS NOT NULL AND id IN ({has})))")
+        params += (names + [len(names)]) * 2
     keep_out = [h for h in hide if h not in names]
     if keep_out:
-        where.append(
-            "i.id NOT IN (SELECT it.item_id FROM item_tags it JOIN tags t ON t.id=it.tag_id "
-            f"WHERE t.name IN ({','.join('?' * len(keep_out))}))"
-        )
+        hid = HID.format(",".join("?" * len(keep_out)))
+        where.append(f"i.id NOT IN ({hid}) AND COALESCE(i.parent_id, 0) NOT IN ({hid})")
+        params += keep_out * 2
+    if moments:                     # a video stays only if none of its moments can be shown
+        hid = f" AND m.id NOT IN ({HID.format(','.join('?' * len(keep_out)))})" if keep_out else ""
+        where.append(f"NOT (i.parent_id IS NULL AND EXISTS (SELECT 1 FROM items m WHERE m.parent_id=i.id{hid}))")
         params += keep_out
+    else:
+        where.append("i.parent_id IS NULL")
+    params = pre + params
     w = (" WHERE " + " AND ".join(where)) if where else ""
 
     total = c.execute(f"SELECT COUNT(*) FROM items i {joins}{w}", params).fetchone()[0]
     order_params: list = []
-    if ranked:
+    if ranked and not moments:
         order = "CASE i.id " + " ".join("WHEN ? THEN ?" for _ in ranked) + " END"
         order_params = [v for pair in zip(ranked, range(len(ranked))) for v in pair]
-    elif fts:
-        order = "bm25(items_fts), i.id DESC"
+    elif fts and not moments:
+        order = "hit.score, i.id DESC"
     else:
         order = "i.created_at ASC, i.id ASC" if sort == "old" else "i.created_at DESC, i.id DESC"
     rows = c.execute(
         "SELECT i.id, i.title, i.source, i.type, i.author, i.original_url, i.created_at, "
 "i.embed_provider, substr(i.text, 1, 240) AS snippet, a.thumb, a.tw, a.th, a.color, "
+        "i.parent_id, i.at_s, i.note, (SELECT COUNT(*) FROM items m WHERE m.parent_id=i.id) AS n_moments, "
         "a.kind AS media, a.loop_path, a.duration_ms, a.file_name, "
         # a post can hold photos and a video: the card shows the first picture but says it has a video
         "(SELECT duration_ms FROM assets v WHERE v.item_id=i.id AND v.kind='video' ORDER BY position, id LIMIT 1) AS vid_ms, "
         "EXISTS(SELECT 1 FROM assets v WHERE v.item_id=i.id AND v.kind='video') AS has_video "
         f"FROM items i {joins} "
-        "LEFT JOIN assets a ON a.id = (SELECT id FROM assets WHERE item_id=i.id ORDER BY position, id LIMIT 1) "
+        "LEFT JOIN assets a ON a.id = COALESCE((SELECT id FROM assets WHERE item_id=i.id ORDER BY position, id LIMIT 1), "
+        "(SELECT id FROM assets WHERE item_id=i.parent_id ORDER BY position, id LIMIT 1)) "
         f"{w} ORDER BY {order} LIMIT ? OFFSET ?",
         [*params, *order_params, limit, offset],
     ).fetchall()
 
     items = [_card(r) for r in rows]
+    for it, r in zip(items, rows):
+        if r["parent_id"]:          # in the graph a moment is called by its time and what you wrote
+            line = (r["note"] or "").strip().split("\n")[0][:80]
+            it["video"] = (it["title"] or "").rsplit(" at ", 1)[0]
+            it["title"] = f"{clock(r['at_s'])} {line or it['video']}"
     if items:
         by_id = {it["id"]: it for it in items}
         ph = ",".join("?" * len(by_id))
@@ -300,6 +379,7 @@ def get_item(c: sqlite3.Connection, item_id: int) -> Optional[dict]:
         "text": r["text"], "note": r["note"],
         "embed": {"provider": r["embed_provider"], "id": r["embed_id"]} if r["embed_provider"] else None,
         "created_at": r["created_at"], "assets": assets, "tags": tags, **item_links(c, item_id),
+        "parent_id": r["parent_id"], "at_s": r["at_s"], "moments": [] if r["parent_id"] else moments(c, item_id),
     }
 
 
@@ -341,7 +421,11 @@ def remove_links(c: sqlite3.Connection, links: list[dict]) -> dict:
     t = now()
     for l in links:
         if l["kind"] == "man":
-            deleted += c.execute("DELETE FROM links WHERE src=? AND dst=?", (l["src"], l["dst"])).rowcount
+            n = c.execute("DELETE FROM links WHERE src=? AND dst=?", (l["src"], l["dst"])).rowcount
+            if not n:               # drawn from or to the video, before its moments took its place in the graph
+                n = c.execute("DELETE FROM links WHERE src IN (?, (SELECT parent_id FROM items WHERE id=?)) "
+                              "AND dst IN (?, (SELECT parent_id FROM items WHERE id=?))", (l["src"], l["src"], l["dst"], l["dst"])).rowcount
+            deleted += n
         else:
             a, b = _pair(l["src"], l["dst"])
             hidden += c.execute("INSERT OR IGNORE INTO hidden_links(a, b, kind, tag, created_at) "
@@ -383,6 +467,8 @@ def delete_item(c: sqlite3.Connection, item_id: int) -> Optional[list[str]]:
     if not c.execute("SELECT 1 FROM items WHERE id=?", (item_id,)).fetchone():
         return None
     thumbs = [r[0] for r in c.execute("SELECT thumb FROM assets WHERE item_id=?", (item_id,))]
+    for m in moment_ids(c, item_id):            # a video takes its moments with it
+        thumbs += delete_item(c, m) or []
     c.execute("DELETE FROM items_fts WHERE rowid=?", (item_id,))
     c.execute("DELETE FROM items WHERE id=?", (item_id,))
     prune_tags(c)
@@ -391,12 +477,12 @@ def delete_item(c: sqlite3.Connection, item_id: int) -> Optional[list[str]]:
 
 def stats(c: sqlite3.Connection) -> dict:
     return {
-        "items": c.execute("SELECT COUNT(*) FROM items").fetchone()[0],
+        "items": c.execute("SELECT COUNT(*) FROM items WHERE parent_id IS NULL").fetchone()[0],
         "assets": c.execute("SELECT COUNT(*) FROM assets").fetchone()[0],
         "by_source": {r["source"]: r["n"] for r in c.execute(
-            "SELECT source, COUNT(*) AS n FROM items GROUP BY source ORDER BY n DESC")},
+            "SELECT source, COUNT(*) AS n FROM items WHERE parent_id IS NULL GROUP BY source ORDER BY n DESC")},
         "by_type": {r["type"]: r["n"] for r in c.execute(
-            "SELECT type, COUNT(*) AS n FROM items GROUP BY type ORDER BY n DESC")},
+            "SELECT type, COUNT(*) AS n FROM items WHERE parent_id IS NULL GROUP BY type ORDER BY n DESC")},
         "jobs": {r["status"]: r["n"] for r in c.execute(
             "SELECT status, COUNT(*) AS n FROM jobs GROUP BY status")},
     }

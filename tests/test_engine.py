@@ -576,3 +576,82 @@ def test_an_update_never_runs_the_old_cached_scripts(client):
             assert a.startswith(f"/ui/{__version__}/"), a
             r = client.get(a)
             assert r.status_code == 200 and r.headers["cache-control"] == "no-cache", a
+
+
+# ----------------------------------------------------------------- moments
+def moment(client, at, note=None, tags=(), color=(10, 90, 200), vid="abc123DEF45"):
+    meta = {"original_url": f"https://www.youtube.com/watch?v={vid}", "type": "video", "title": "Slide guitar basics", "moment_s": at,
+            "note": note, "tags": list(tags), "embed": {"provider": "youtube", "id": vid},
+            "asset_kinds": ["image", "frame"], "asset_srcs": ["https://i.ytimg.com/x.jpg", ""]}
+    files = [("files", ("a.png", png((1, 2, 3)), "image/png")), ("files", ("f.png", png(color), "image/png"))]
+    r = client.post("/api/capture", data={"meta": json.dumps(meta)}, files=files)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_moments_are_nodes_in_the_graph_and_one_card_in_the_library(client):
+    other = capture(client, url="https://e.com/slide", title="A shop", tags=["slide"]).json()["id"]
+    b = moment(client, 133, "the vibrato", ["slide"], (9, 9, 200))
+    a = moment(client, 12, None, [], (200, 9, 9))
+    video = a["video_id"]
+    assert b["video_id"] == video and a["id"] != b["id"] != video
+    lib = client.get("/api/items").json()
+    assert {i["id"] for i in lib["items"]} == {video, other} and lib["total"] == 2
+    assert next(i for i in lib["items"] if i["id"] == video)["moments"] == 2
+
+    g = client.get("/api/graph").json()
+    ids = [n["id"] for n in g["nodes"]]
+    assert set(ids) == {a["id"], b["id"], other}                       # the video's own node is gone
+    assert [[ids[x], ids[y]] for x, y in g["time"]] == [[a["id"], b["id"]]]   # chained by time, not by when saved
+    titles = {n["id"]: n["title"] for n in g["nodes"]}
+    assert titles[b["id"]] == "2:13 the vibrato" and titles[a["id"]] == "0:12 Slide guitar basics"
+    assert [{ids[x], ids[y]} for x, y, _ in g["tagged"]] == [{b["id"], other}]
+
+    d = client.get(f"/api/items/{video}").json()
+    assert [(m["clock"], m["note"], m["tags"]) for m in d["moments"]] == [("0:12", None, []), ("2:13", "the vibrato", ["slide"])]
+    assert d["note"] is None and all(m["thumb"] for m in d["moments"]) and len(d["assets"]) == 1
+    one = client.get(f"/api/items/{b['id']}").json()
+    assert one["parent_id"] == video and one["url"].endswith("&t=133s")
+
+
+def test_a_moment_finds_its_video_and_filters_the_graph(client):
+    a, b = moment(client, 5, "open tuning"), moment(client, 60, "vibrato", ["technique"], (200, 9, 9))
+    video = a["video_id"]
+    ids = lambda path, **p: [n["id"] for n in client.get(path, params=p).json()["nodes" if path.endswith("graph") else "items"]]
+    assert ids("/api/items", q="vibrato") == [video] and ids("/api/items", tag="technique") == [video]
+    assert ids("/api/items", q="guitar") == [video]                    # and only once
+    assert ids("/api/graph", q="vibrato") == [b["id"]] == ids("/api/graph", tag="technique")
+    assert set(ids("/api/graph", q="guitar")) == {a["id"], b["id"]}    # the video matches: all its moments
+    assert set(ids("/api/graph", source="youtube", type="video")) == {a["id"], b["id"]}
+    # hidden tags: on one moment it hides that one, on the video it hides them all
+    client.patch(f"/api/items/{b['id']}", json={"add_tags": ["nsfw"]})
+    assert ids("/api/graph") == [a["id"]] and ids("/api/items") == [video]
+    client.patch(f"/api/items/{video}", json={"add_tags": ["nsfw"]})
+    assert ids("/api/graph") == [] == ids("/api/items")
+    assert client.get("/api/stats").json()["items"] == 1
+
+
+def test_saving_the_same_second_adds_to_it_and_deleting_cleans_up(client, tmp_path):
+    a = moment(client, 5, "first")
+    again = moment(client, 5, "second", ["x"])
+    assert again["id"] == a["id"] and again["duplicate"]
+    d = client.get(f"/api/items/{a['video_id']}").json()
+    assert len(d["moments"]) == 1 and d["moments"][0]["note"] == "first\nsecond" and d["moments"][0]["tags"] == ["x"]
+    other = capture(client, url="https://e.com/q").json()["id"]
+    assert client.post("/api/links", json={"src": a["video_id"], "dst": other}).status_code == 200
+    g = client.get("/api/graph").json(); ids = [n["id"] for n in g["nodes"]]
+    assert [[ids[x], ids[y]] for x, y in g["manual"]] == [[a["id"], other]]          # the video's arrow is not lost
+    gone = client.post("/api/links/remove", json={"links": [{"kind": "man", "src": a["id"], "dst": other}]}).json()
+    assert gone["deleted"] == 1
+    assert client.delete(f"/api/items/{a['id']}").status_code == 200                 # one moment: the video stays
+    assert client.get(f"/api/items/{a['video_id']}").json()["moments"] == []
+    assert [n["id"] for n in client.get("/api/graph").json()["nodes"]].count(a["video_id"]) == 1
+    b = moment(client, 9)
+    assert client.delete(f"/api/items/{a['video_id']}").status_code == 200           # the video: its moments go too
+    assert client.get(f"/api/items/{b['id']}").status_code == 404
+    left = {p.name for p in tmp_path.rglob("*.webp")}
+    assert not any(n.startswith((f"{a['id']}_", f"{b['id']}_", f"{a['video_id']}_")) for n in left)
+
+
+def test_moments_are_only_for_youtube(client):
+    assert capture(client, moment_s=5).status_code == 422

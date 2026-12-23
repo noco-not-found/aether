@@ -72,8 +72,8 @@
       for (const l of links) {
         const p = nodes[l.a], q = nodes[l.b];
         let rx = q.x - p.x, ry = q.y - p.y, d = Math.hypot(rx, ry) || 0.01;
-        const rest = REST * (l.kind === "tag" ? 1.6 : 1.5 - Math.min(Math.max(l.w, 0), 1) * 0.6);
-        const f = (d - rest) / d * (l.kind === "tag" ? 0.05 : 0.09) * a;
+        const rest = REST * (l.kind === "tag" ? 1.6 : l.kind === "time" ? 1.15 : 1.5 - Math.min(Math.max(l.w, 0), 1) * 0.6);
+        const f = (d - rest) / d * (l.kind === "tag" ? 0.05 : l.kind === "time" ? 0.16 : 0.09) * a;
         rx *= f; ry *= f;
         p.vx += rx; p.vy += ry; q.vx -= rx; q.vy -= ry;
       }

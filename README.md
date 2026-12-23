@@ -53,8 +53,8 @@ The engine prints a token. (It is also shown in the UI under **Extension setup**
 3. Save from any page, two ways:
    - **Popup** (icon or **Alt+Shift+S**): pick images, add tags and a note, **Save**.
    - **Right-click** → *Save page / selection / image / link to Aether*. One click, no tags (add them later in the
-     UI); a small toast in the page confirms. Browsers' own custom menus (e.g. over the YouTube player) replace
-     Chrome's, so right-click anywhere else on the page there.
+     UI); a small toast in the page confirms. Over the YouTube player, where the browser's menu never opens,
+     Aether adds its own row to YouTube's menu.
 
 After pulling an update, reload the extension at `chrome://extensions` (new permissions apply on reload).
 
@@ -70,6 +70,12 @@ After pulling an update, reload the extension at `chrome://extensions` (new perm
 | Right-click a selection | the selection | none |
 | Right-click a link | none (title = the link text if selected, else the URL) | none |
 | YouTube video | the video's real description, read from the player's own data (never the view-count header) | the thumbnail |
+| YouTube moment | your note, on the moment itself | the frame on screen at that second |
+
+**Moments in YouTube videos.** Right-click the player and pick **Save 2:13 to Aether** (it sits in YouTube's own menu),
+or press **Alt+Shift+M**, or use the popup. A moment has its own frame, note and tags. In the graph a video with moments is
+replaced by them, chained in time order and linked to everything else by picture, words and tags; in the library it stays one
+card, and its page lists the moments (click a frame to play from there). They are rows in `items` with a `parent_id` and `at_s`.
 
 **Wikipedia links point at the spot, not the page.** Saving a picture or a highlighted quote links to the section
 it sits in (`…/wiki/Cat#History`), plus the first words of the caption / the quote itself as a text directive
@@ -287,7 +293,7 @@ YouTube uses the privacy-enhanced embed. Offline, the original link is the fallb
 ## Tests
 
 ```bat
-.venv\Scripts\python -m pytest tests          :: 77 engine tests (Phase 2 ones use a fake embedder: no models needed)
+.venv\Scripts\python -m pytest tests          :: 81 engine tests (Phase 2 ones use a fake embedder: no models needed)
 cd tests\js && npm install && npm test        :: 34 JS tests (extractors + graph layout)
 .venv\Scripts\python tests\seed.py http://127.0.0.1:47821 <token> 3000    :: load test
 ```

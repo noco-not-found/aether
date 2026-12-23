@@ -84,7 +84,7 @@
       this.byId = new Map(data.nodes.map((n, i) => [n.id, i]));
       data.manual = data.manual || [];
       const links = data.similar.map(([a, b, w]) => [a, b, w, "sim"]).concat(data.tagged.map(([a, b]) => [a, b, 0.5, "tag"]))
-        .concat(data.manual.map(([a, b]) => [a, b, 0.8, "man"]));
+        .concat(data.manual.map(([a, b]) => [a, b, 0.8, "man"])).concat((data.time || []).map(([a, b]) => [a, b, 1, "time"]));
       this.sim = root.AetherSim.create({ nodes: data.nodes, links });
       data.tagged.forEach((t, k) => { this.sim.links[data.similar.length + k].tag = t[2]; });    // the tag a tag-link stands for
       this.selLinks = new Set(); this.hoverLink = null;
@@ -113,7 +113,7 @@
     rebuild() {
       if (!this.sim) return;
       const n = this.sim.nodes.length;
-      this.vl = this.sim.links.filter((l) => (l.kind === "tag" ? this.o.tagOn : l.kind === "man" ? this.o.manOn : this.o.simOn)
+      this.vl = this.sim.links.filter((l) => (l.kind === "time" ? true : l.kind === "tag" ? this.o.tagOn : l.kind === "man" ? this.o.manOn : this.o.simOn)
         && !this.gone.has(l.a) && !this.gone.has(l.b));
       this.adj = Array.from({ length: n }, () => new Set());
       this.out = Array.from({ length: n }, () => new Set()); this.inn = Array.from({ length: n }, () => new Set());
@@ -351,6 +351,13 @@
           ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.setLineDash([]);
           continue;
         }
+        if (l.kind === "time") {   // moments of one video: a film strip from the earlier to the later one
+          const c = onPath || lit ? this.col.accent : this.col.ink;
+          ctx.setLineDash([]); ctx.strokeStyle = c; ctx.globalAlpha = dimmed ? 0.1 : 0.9; ctx.lineWidth = lit ? 8 : 7;
+          ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+          ctx.strokeStyle = this.col.face; ctx.lineWidth = 2.5; ctx.setLineDash([3, 4]); ctx.stroke(); ctx.setLineDash([]);
+          continue;
+        }
         if (l.kind === "man") { this.arrow(x1, y1, x2, y2, nodes[l.b], onLin || onPath ? this.col.accent : this.col.ink, dimmed ? 0.1 : Math.min(1, 0.95 * Math.max(ea, 0.6)), lit || onLin ? 3.2 : 2.4); continue; }
         ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
         if (onPath) { ctx.setLineDash([]); ctx.strokeStyle = this.col.accent; ctx.globalAlpha = 1; ctx.lineWidth = 3.5; }
@@ -522,6 +529,7 @@
       let best = null, bd = 36;
       const { k, x: cx, y: cy } = this.cam, nodes = this.sim.nodes;
       for (const l of this.vl) {
+        if (l.kind === "time") continue;                       // the order of a video is a fact, not a link to pick or delete
         const A = nodes[l.a], B = nodes[l.b];
         const x1 = A.x * k + cx, y1 = A.y * k + cy, x2 = B.x * k + cx, y2 = B.y * k + cy;
         // outside the link's bounding box (plus 6 px): can't be within 6 px of it

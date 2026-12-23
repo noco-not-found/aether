@@ -74,6 +74,8 @@ class CaptureMeta(BaseModel):
     asset_media: list[Optional[str]] = Field(default_factory=list)
     asset_durations: list[Optional[int]] = Field(default_factory=list)
     captured_at: Optional[int] = None
+    # a second in this video: note, tags and the file of kind "frame" belong to that moment, not to the video
+    moment_s: Optional[int] = Field(default=None, ge=0, le=360_000)
 
 
 class ItemPatch(BaseModel):
@@ -261,6 +263,8 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
 
         canon = canonicalize(m.original_url)
         source = detect_source(m.original_url)
+        if m.moment_s is not None and source != "youtube":
+            raise HTTPException(status_code=422, detail="moments are for YouTube videos")
 
         at = lambda lst, i: lst[i] if i < len(lst) else None
         processed, seen, by_file = [], set(), {}
@@ -283,7 +287,7 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
             if kind == "video" and not (media and (media.startswith(VIDEO_HOSTS) or igmedia.is_ref(media))):
                 kind = "image"  # a video we can't play is just its poster
             entry = {
-                "pi": pi, "kind": kind if kind in ("screenshot", "video", "gif") else "image",
+                "pi": pi, "kind": kind if kind in ("screenshot", "video", "gif") or (kind == "frame" and m.moment_s is not None) else "image",
                 "src": at(m.asset_srcs, idx), "media": media if kind == "video" else None,
                 "duration": at(m.asset_durations, idx) if kind == "video" else None, "loop": None,
             }
@@ -295,9 +299,25 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
             item_id, created = repo.create_or_update_item(
                 c, canon=canon, original_url=m.original_url, source=source, type_=m.type,
                 title=(m.title or "").strip()[:500] or None, author=(m.author or "").strip()[:200] or None,
-                text=m.text, note=(m.note or "").strip() or None, embed=m.embed,
+                text=m.text, note=None if m.moment_s is not None else (m.note or "").strip() or None, embed=m.embed,
                 created_at=m.captured_at or repo.now(),
             )
+            moment_id = None
+            if m.moment_s is not None:
+                moment_id, new_moment = repo.save_moment(c, item_id, m.moment_s, note=(m.note or "").strip() or None,
+                                                         tags=m.tags, created_at=m.captured_at or repo.now())
+                frame = next((e for e in processed if e["kind"] == "frame"), None)
+                processed = [e for e in processed if e["kind"] != "frame"]
+                if frame and not c.execute("SELECT 1 FROM assets WHERE item_id=?", (moment_id,)).fetchone():
+                    pi, name = frame["pi"], frame["pi"].sha256[:20]
+                    rel, thumb = f"{moment_id}/{name}.{pi.ext}", f"{moment_id}_{name}.webp"
+                    (paths.originals / str(moment_id)).mkdir(parents=True, exist_ok=True)
+                    (paths.originals / rel).write_bytes(pi.data)
+                    (paths.thumbs / thumb).write_bytes(pi.thumb)
+                    c.execute("INSERT INTO assets(item_id, kind, path, thumb, w, h, tw, th, color, sha256, phash, position) "
+                              "VALUES (?,'image',?,?,?,?,?,?,?,?,?,0)",
+                              (moment_id, rel, thumb, pi.w, pi.h, pi.tw, pi.th, pi.color, pi.sha256, pi.phash))
+                repo.reindex(c, moment_id)
             have = {r[0] for r in c.execute("SELECT sha256 FROM assets WHERE item_id=?", (item_id,))}
             position = c.execute(
                 "SELECT COALESCE(MAX(position) + 1, 0) FROM assets WHERE item_id=?", (item_id,)
@@ -335,9 +355,12 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
                 if m.type != "video":
                     jobs.enqueue(c, "ocr", item_id, cur.lastrowid)
             repo.add_tags(c, item_id, [source, m.type], "auto")
-            repo.add_tags(c, item_id, m.tags, "manual")
+            if moment_id is None:
+                repo.add_tags(c, item_id, m.tags, "manual")
             repo.reindex(c, item_id)
         worker.wake()
+        if moment_id is not None:
+            return {"id": moment_id, "video_id": item_id, "duplicate": not new_moment, "new_assets": new_assets, "source": source}
         return {"id": item_id, "duplicate": not created, "new_assets": new_assets, "source": source}
 
     # --------------------------------------------------------------- library
@@ -383,7 +406,7 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
         else:
             res = repo.list_items(db.conn(), q=None if ranked is not None else q, tags=tag, source=source,
                                   type_=type, cluster=cluster, limit=graph_mod.MAX_NODES, only_ids=ranked,
-                                  hide=repo.hidden_tags(db.conn()))
+                                  hide=repo.hidden_tags(db.conn()), moments=True)
         return fast_json(graph_mod.build(db.conn(), res["items"], res["total"], sem, k=k, visual=visual, use_tags=tag_links,
                                          z=z, link_tags=[repo.normalize_tag(t) or t for t in link_tag]))
 
@@ -416,7 +439,8 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
     def related(item_id: int, limit: int = Query(12, ge=1, le=50), visual: float = Query(0.5, ge=0, le=1)):
         if not sem.ready():
             raise HTTPException(status_code=409, detail="models-missing")
-        nb = sem.neighbours(item_id, limit, visual)
+        own = {item_id, *repo.moment_ids(db.conn(), item_id)}      # a video isn't related to its own moments
+        nb = [x for x in sem.neighbours(item_id, limit + len(own), visual) if x[0] not in own][:limit]
         res = repo.list_items(db.conn(), only_ids=[i for i, _ in nb], limit=limit)
         score = dict(nb)
         for it in res["items"]:
@@ -444,10 +468,13 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
     @api.delete("/items/{item_id}")
     def delete_item(item_id: int):
         with db.tx() as c:
+            own = repo.moment_ids(c, item_id)
             thumbs = repo.delete_item(c, item_id)
         if thumbs is None:
             raise HTTPException(status_code=404, detail="not found")
         _unlink(item_id, thumbs)
+        for m in own:
+            _unlink(m, [])
         return {"ok": True}
 
     @api.post("/items/bulk")
@@ -456,9 +483,10 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
         with db.tx() as c:
             for item_id in body.ids:
                 if body.delete:
+                    own = repo.moment_ids(c, item_id)
                     thumbs = repo.delete_item(c, item_id)
                     if thumbs is not None:
-                        removed.append((item_id, thumbs))
+                        removed += [(item_id, thumbs), *((m, []) for m in own)]
                 else:
                     repo.update_item(c, item_id, add=body.add_tags, remove=body.remove_tags)
         for item_id, thumbs in removed:
@@ -548,7 +576,7 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
         rows = c.execute("SELECT id, name, keywords, size FROM clusters ORDER BY size DESC, id").fetchall()
         p = c.execute("SELECT value FROM meta WHERE key='cluster_params'").fetchone()
         clustered = c.execute("SELECT COUNT(*) FROM item_clusters WHERE cluster_id IS NOT NULL").fetchone()[0]
-        total = c.execute("SELECT COUNT(*) FROM items").fetchone()[0]
+        total = c.execute("SELECT COUNT(*) FROM items WHERE parent_id IS NULL").fetchone()[0]
         return {
             "clusters": [{"id": r["id"], "name": r["name"], "size": r["size"], "keywords": json.loads(r["keywords"])} for r in rows],
             "unclustered": total - clustered,

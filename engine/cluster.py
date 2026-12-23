@@ -172,9 +172,16 @@ class Clusterer:
             out[lab] = [VISUAL_VOCAB[j] for j in (order or [int(np.argmax(share))])]
         return out
 
+    def _moments(self) -> set[int]:
+        return {r[0] for r in self.db.conn().execute("SELECT id FROM items WHERE parent_id IS NOT NULL")}
+
     def _run(self, visual: float) -> None:
         try:
             ids, X = self.sem.blended(visual)
+            # moments belong to their video's topic: grouped on their own, one long video would become a topic
+            skip = self._moments()
+            keep = np.array([int(i) not in skip for i in ids], dtype=bool)
+            ids, X = ids[keep], X[keep]
             n = len(ids)
             if n < MIN_ITEMS:
                 self.state = {"state": "idle", "error": None, "started": self.state["started"], "finished": int(time.time()),

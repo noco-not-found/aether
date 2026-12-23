@@ -36,7 +36,12 @@ async function init() {
   checkEngine();
   extracted = await extractTab(tab);
   renderPreview();
+  $("moment").hidden = extracted.embed?.provider !== "youtube";
 }
+$("moment").onclick = async () => {
+  const r = await chrome.runtime.sendMessage({ type: "grab-moment", tabId }).catch(() => null);
+  if (r?.ok) window.close(); else say($("msg"), "Couldn't read the video. Reload the page and try again.", "bad");
+};
 
 function showSetup(cfg) {
   $("main").hidden = true;

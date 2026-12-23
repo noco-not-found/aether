@@ -5,7 +5,7 @@ import sqlite3
 import threading
 from contextlib import contextmanager
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS items (
@@ -22,7 +22,9 @@ CREATE TABLE IF NOT EXISTS items (
   embed_id       TEXT,
   created_at     INTEGER NOT NULL,
   updated_at     INTEGER NOT NULL,
-  embed_stale    INTEGER NOT NULL DEFAULT 1
+  embed_stale    INTEGER NOT NULL DEFAULT 1,
+  parent_id      INTEGER REFERENCES items(id) ON DELETE CASCADE,  -- a moment in a video: the video it belongs to
+  at_s           INTEGER                     -- ...and the second it starts at
 );
 CREATE INDEX IF NOT EXISTS idx_items_created ON items(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_items_source  ON items(source);
@@ -189,6 +191,10 @@ class DB:
             # a counter, not a flag: bumped on every change, and only reset if it still has the value
             # the embedder saw, so an edit made while embedding is never lost. Existing rows start dirty.
             c.execute("ALTER TABLE items ADD COLUMN embed_stale INTEGER NOT NULL DEFAULT 1")
+        if not has("items", "parent_id"):   # 1.4.0: moments in a video
+            c.execute("ALTER TABLE items ADD COLUMN parent_id INTEGER REFERENCES items(id) ON DELETE CASCADE")
+            c.execute("ALTER TABLE items ADD COLUMN at_s INTEGER")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_items_parent ON items(parent_id) WHERE parent_id IS NOT NULL")
         if not has("embeddings", "src_hash"):
             c.execute("ALTER TABLE embeddings ADD COLUMN src_hash TEXT")
         for col, typ in (("media_url", "TEXT"), ("loop_path", "TEXT"), ("duration_ms", "INTEGER"),

@@ -8,6 +8,7 @@ input, textarea { width: 100%; font: inherit; color: var(--text); background: va
 input:focus-visible, textarea:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 textarea { min-height: 54px; resize: vertical; }
 button { font: inherit; width: 100%; margin-top: 10px; padding: 9px; border: 0; border-radius: 8px; background: var(--accent); color: var(--ink); font-weight: 600; cursor: pointer; }
+button.second { background: var(--panel); color: var(--text); }
 button:disabled { opacity: .55; cursor: default; }
 button.link { width: auto; margin: 0 0 0 auto; padding: 0; background: none; color: var(--muted); font-weight: 400; text-decoration: underline; }
 .status { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
