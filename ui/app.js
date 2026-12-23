@@ -879,8 +879,10 @@ async function openDetail(id) {
       <a href="${esc(it.url)}" target="_blank" rel="noopener noreferrer"><button>Open original ↗</button></a>
       ${hasEmbed ? `<button class="ghost" id="dPlay">${{ x: "Show X post", instagram: "Show Instagram post" }[it.embed.provider] || "▶ Play in app"}</button>` : ""}
       ${state.view === "graph" ? '<button class="ghost" id="dFocus" title="Show only this item and what is linked to it">Focus in graph</button>' : ""}
+      ${it.assets.length ? `<button class="ghost" id="dBoard" aria-expanded="false">Add to board</button>` : ""}
       <button class="danger" id="dDelete">Delete</button>
     </div>
+    <div id="dBoards" class="row" hidden></div>
     <div class="embed" id="dEmbed"></div>
     ${it.assets.map((a, i) => `${assetHTML(a, i)}
         ${a.ocr_text ? `<div class="ocr"><b>Text in image:</b> ${esc(a.ocr_text.slice(0, 400))}</div>` : ""}`).join("")}
@@ -959,6 +961,15 @@ async function openDetail(id) {
     refresh();
   };
   d.querySelectorAll("[data-vplay]").forEach((b) => b.onclick = () => playVideo(b, it.assets[Number(b.dataset.vplay)], it.url));
+  if ($("dBoard")) $("dBoard").onclick = async () => {
+    const box = $("dBoards");
+    if (!box.hidden) { box.hidden = true; $("dBoard").setAttribute("aria-expanded", "false"); return; }
+    let list;
+    try { list = (await api("/boards")).boards; } catch { toast("Couldn't load your boards."); return; }
+    box.innerHTML = list.length ? list.map((b) => `<a class="chip linkchip" href="/boards/${b.id}?add=${it.id}">${esc(b.name || "Untitled board")}</a>`).join("")
+      : `<span class="muted">No boards yet.</span> <a href="/boards">Make your first board</a>`;
+    box.hidden = false; $("dBoard").setAttribute("aria-expanded", "true");
+  };
   if (hasEmbed) $("dPlay").onclick = () => {
     $("dEmbed").innerHTML = embedHTML(it.embed, it.url);
     if (it.embed.provider === "x") mountXEmbed(it.embed.id);
@@ -1038,6 +1049,7 @@ document.addEventListener("keydown", (e) => {
   }
   else if ((e.key === "t" || e.key === "T") && !typing() && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); cycleTheme(); }
   else if ((e.key === "c" || e.key === "C") && !typing() && !e.ctrlKey && !e.metaKey && !e.altKey && !document.querySelector("dialog[open]")) { e.preventDefault(); location.href = "/case"; }
+  else if ((e.key === "b" || e.key === "B") && !typing() && !e.ctrlKey && !e.metaKey && !e.altKey && !document.querySelector("dialog[open]")) { e.preventDefault(); location.href = "/boards"; }
   else if ((e.key === "r" || e.key === "R") && !typing() && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); reload(); }
   else if ((e.key === "g" || e.key === "G" || e.key === "v" || e.key === "V") && !typing() && !e.ctrlKey && !e.metaKey && !e.altKey) {
     e.preventDefault(); setView(e.key.toLowerCase() === "v" ? "graph" : "grid");
@@ -1125,6 +1137,7 @@ $("hiddenForm").addEventListener("submit", (e) => {
   $("hiddenIn").value = "";
   if (t && !hiddenList.includes(t)) saveHiddenTags([...hiddenList, t]);
 });
+$("boardsBtn").onclick = () => { location.href = "/boards"; };
 $("caseBtn").onclick = () => { location.href = "/case"; };
 
 // ------------------------------------------------------- the installed app

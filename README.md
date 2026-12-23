@@ -183,6 +183,18 @@ topic, placed where the topic map put it and then relaxed by a force layout.
 | Without models | Only tag links are drawn; the info line says so. |
 | Cost | The layout tick is O(n) (repulsion uses a grid): ~7 ms per tick at 3,000 nodes in the unit test, and it stops by itself when settled, so an idle graph uses no CPU. Up to 3,000 items are drawn; beyond that the info line says it is showing the first 3,000. |
 
+## Boards
+
+Open **Boards** (or press B) to put your saves where you want them.
+
+| Board | What it is |
+|---|---|
+| **Blank canvas** | Empty handmade paper. Drag pictures on, write, draw, add color chips. |
+| **Moodboard** | The same paper with spots to fill in, and five gouache chips that mix themselves from your pictures. |
+| **North Star** | The life you are heading for, as a long-exposure night sky turning around the one sentence you steer by. When a wish comes true, press **It came true** and it leaves a gold trail. |
+
+Pictures can be prints, polaroids, torn or borderless, held by tape or pins. **More like this** finds similar saves, **Pull colors** makes a palette from one picture, **Arrange** lays everything out, and **Export** makes a PNG of the board or a wallpaper for your screen. Boards only point to your saves: deleting a board never deletes a save. Everything is painted in code (`ui/boards-paper.js`, `ui/boards-sky.js`).
+
 ## Case Board (a separate, PIN-locked mode)
 
 A space for connecting events by hand, through time. It shares **nothing** with the library: its own
@@ -263,7 +275,7 @@ YouTube uses the privacy-enhanced embed. Offline, the original link is the fallb
 ## Tests
 
 ```bat
-.venv\Scripts\python -m pytest tests          :: 69 engine tests (Phase 2 ones use a fake embedder: no models needed)
+.venv\Scripts\python -m pytest tests          :: 71 engine tests (Phase 2 ones use a fake embedder: no models needed)
 cd tests\js && npm install && npm test        :: 34 JS tests (extractors + graph layout)
 .venv\Scripts\python tests\seed.py http://127.0.0.1:47821 <token> 3000    :: load test
 ```

@@ -24,6 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
 from . import __version__, desktop, jobs, models, repo
+from . import boards as boards_mod
 from . import cases as cases_mod
 from . import graph as graph_mod
 from . import igmedia
@@ -564,6 +565,7 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
         return {"ok": True, "tagged": len(ids)}
 
     app.include_router(public)
+    api.include_router(boards_mod.router(db))
     app.include_router(api)
     # Case Board: a separate mode with its own database and files (data/cases); nothing crosses over
     case_router, app.state.cases, app.state.case_lock = cases_mod.make_router(paths.root / "cases", require_token)
@@ -578,6 +580,12 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
     @app.get("/case", response_class=HTMLResponse, include_in_schema=False)
     def case_page():
         html = (UI_DIR / "case.html").read_text(encoding="utf-8").replace("__AETHER_TOKEN__", token)
+        return HTMLResponse(html, headers={"Cache-Control": "no-store", "Content-Security-Policy": "frame-ancestors 'none'"})
+
+    @app.get("/boards", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/boards/{board_id}", response_class=HTMLResponse, include_in_schema=False)
+    def boards_page(board_id: Optional[int] = None):
+        html = (UI_DIR / "boards.html").read_text(encoding="utf-8").replace("__AETHER_TOKEN__", token)
         return HTMLResponse(html, headers={"Cache-Control": "no-store", "Content-Security-Policy": "frame-ancestors 'none'"})
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)

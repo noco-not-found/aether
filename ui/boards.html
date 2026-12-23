@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="aether-token" content="__AETHER_TOKEN__">
+  <title>Boards · Aether</title>
+  <link rel="icon" href="/ui/icon.png">
+  <link rel="stylesheet" href="/ui/boards.css">
+</head>
+<body>
+  <!-- ================================================= all boards -->
+  <main id="shelf" hidden>
+    <section class="paper" aria-labelledby="hPaper">
+      <canvas class="ground" aria-hidden="true"></canvas>
+      <a class="home" href="/">Library</a>
+      <h1 id="hPaper">Boards</h1>
+      <p class="lead">Take your saves off the shelf and put them where you want.</p>
+      <div class="row" id="paperRow"></div>
+    </section>
+    <section class="night" aria-labelledby="hNight">
+      <canvas class="ground" aria-hidden="true"></canvas>
+      <h2 id="hNight">North Star</h2>
+      <p class="lead">The life you are heading for. When a wish comes true, it leaves a gold trail.</p>
+      <div class="row" id="nightRow"></div>
+    </section>
+  </main>
+
+  <!-- =================================================== one board -->
+  <div id="room" hidden>
+    <canvas id="stage" tabindex="0" aria-label="Board. Arrow keys move the selected piece, Delete removes it."></canvas>
+    <header class="corner left">
+      <a class="btn" href="/boards">Boards</a>
+      <input id="name" aria-label="Board name" maxlength="120" spellcheck="false" autocomplete="off">
+      <span id="saved" role="status"></span>
+    </header>
+    <div class="corner right">
+      <div id="papers" class="papers" role="group" aria-label="Paper"></div>
+      <button class="btn" id="undo" title="Undo (Ctrl+Z)" disabled>Undo</button>
+      <button class="btn" id="redo" title="Redo (Ctrl+Y)" disabled>Redo</button>
+      <button class="btn" id="shuffle" title="Let Aether arrange everything. Undo brings your layout back">Arrange</button>
+      <details id="export"><summary class="btn">Export</summary>
+        <div class="menu"><button id="xAll">Whole board<small>PNG picture of everything</small></button><button id="xWall">Wallpaper<small>Sized for this screen</small></button></div></details>
+    </div>
+    <nav class="dock" aria-label="Add to board">
+      <button class="btn" id="aPics" aria-expanded="false">Pictures</button>
+      <button class="btn" id="aWish" hidden>Wish</button>
+      <button class="btn" id="aWords" title="Words (T)">Words</button>
+      <button class="btn" id="aColour">Color</button>
+      <button class="btn" id="aPen" aria-pressed="false" title="Draw by hand (P)">Pen</button>
+      <span id="penBox" class="dots" hidden></span>
+    </nav>
+    <div id="zoom" class="corner low"><button class="btn" id="zOut" aria-label="Zoom out">−</button><button class="btn" id="zFit" title="Show everything (0)">Fit</button><button class="btn" id="zIn" aria-label="Zoom in">+</button></div>
+    <div id="tools" class="tools" role="toolbar" aria-label="Selected piece" hidden></div>
+    <aside id="drawer" aria-label="Your saves" hidden>
+      <div class="dhead"><b id="dTitle">Your saves</b><button class="btn" id="dClose">Close</button></div>
+      <input id="dSearch" type="search" placeholder="Search your saves" autocomplete="off" spellcheck="false">
+      <p id="dNote" class="note"></p>
+      <div id="dList"></div>
+    </aside>
+    <p id="hint" class="hint" hidden></p>
+  </div>
+  <div id="live" class="sr" aria-live="polite"></div>
+  <div id="toast" role="status" hidden></div>
+  <script type="module" src="/ui/boards.js"></script>
+</body>
+</html>

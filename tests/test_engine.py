@@ -417,3 +417,36 @@ def test_hidden_tags_stay_out_of_grid_graph_and_tag_list_until_searched(client):
     assert ids(client.get("/api/items")) == {goal}
     client.put("/api/hidden-tags", json={"tags": []})
     assert ids(client.get("/api/items")) == {plain, secret, goal}
+
+
+# ----------------------------------------------------------------- boards
+def test_boards_keep_pictures_by_reference(client):
+    item = capture(client).json()["id"]
+    asset = client.get(f"/api/items/{item}").json()["assets"][0]["id"]
+    b = client.post("/api/boards", json={"kind": "mood", "name": " Dusk ", "doc": {"surface": "rain", "items": []}}).json()
+    assert (b["name"], b["kind"], b["rev"], b["doc"]["items"]) == ("Dusk", "mood", 1, [])
+    doc = {"surface": "indigo", "items": [{"id": "a1", "t": "pic", "a": asset, "x": 1.5}, {"id": "a2", "t": "pic", "a": None}, {"id": "a3", "t": "text", "s": "héllo ☆"}]}
+    assert client.patch(f"/api/boards/{b['id']}", json={"doc": doc, "rev": 1}).json() == {"rev": 2}
+    got = client.get(f"/api/boards/{b['id']}").json()
+    assert got["doc"] == doc and got["name"] == "Dusk"                 # a save without a name keeps it
+    assert got["assets"][str(asset)]["item"] == item and got["assets"][str(asset)]["url"].startswith("/files/originals/")
+    # an older copy in a second window must not overwrite the newer one
+    assert client.patch(f"/api/boards/{b['id']}", json={"doc": {"items": []}, "rev": 1}).status_code == 409
+    # deleting the save leaves an empty frame; deleting the board leaves the library alone
+    client.delete(f"/api/items/{item}")
+    got = client.get(f"/api/boards/{b['id']}").json()
+    assert got["assets"] == {} and got["doc"]["items"][0]["a"] == asset
+    other = capture(client, url="https://example.com/other").json()["id"]
+    assert client.delete(f"/api/boards/{b['id']}").json() == {"ok": True}
+    assert client.get("/api/boards").json() == {"boards": [], "assets": {}}
+    assert client.get(f"/api/items/{other}").status_code == 200
+
+
+def test_boards_reject_bad_input_and_need_the_token(client):
+    assert client.post("/api/boards", json={"kind": "poster"}).status_code == 422
+    assert client.post("/api/boards", json={"kind": "canvas", "doc": {"items": "x"}}).status_code == 422
+    assert client.post("/api/boards", json={"kind": "canvas", "doc": {"items": [{}] * 2001}}).status_code == 422
+    assert client.get("/api/boards/99").status_code == 404 and client.delete("/api/boards/99").status_code == 404
+    assert client.get("/api/boards", headers={"X-Aether-Token": "nope"}).status_code == 401
+    page = client.get("/boards/99")
+    assert page.status_code == 200 and "__AETHER_TOKEN__" not in page.text and page.headers["content-security-policy"] == "frame-ancestors 'none'"

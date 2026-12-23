@@ -5,7 +5,7 @@ import sqlite3
 import threading
 from contextlib import contextmanager
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS items (
@@ -122,6 +122,15 @@ CREATE TABLE IF NOT EXISTS hidden_links (
   tag        TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL,
   PRIMARY KEY (a, b, kind, tag)
+);
+CREATE TABLE IF NOT EXISTS boards (
+  id         INTEGER PRIMARY KEY,
+  name       TEXT NOT NULL,
+  kind       TEXT NOT NULL,                  -- canvas | mood | star (North Star)
+  doc        TEXT NOT NULL,                  -- JSON: what is on it and where; pictures are asset ids
+  rev        INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY, value TEXT NOT NULL

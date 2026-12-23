@@ -184,6 +184,7 @@ def run_window() -> None:
 
     win.events.closing += remember_size
     webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
+    webview.settings["ALLOW_DOWNLOADS"] = True    # board pictures, Case Board reports (off by default)
     webview.start(when_ready, gui="edgechromium", private_mode=False, storage_path=str(paths.root / "webview"))
 
 
