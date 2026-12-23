@@ -98,3 +98,8 @@ details { position: relative; } summary { list-style: none; cursor: pointer; } s
 @media (max-width: 1040px) { #name { max-width: 170px; } .papers { display: none; } }
 @media (max-width: 760px) { .corner.right { top: 60px; } .corner.low { display: none; } #drawer { top: 104px; } .tools { max-width: calc(100vw - 16px); overflow-x: auto; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* dropping files from the PC */
+.dropveil { position: fixed; inset: 14px; z-index: 40; display: grid; place-content: center; gap: 4px; text-align: center; pointer-events: none; border: 2px dashed var(--on); border-radius: 4px; background: color-mix(in srgb, var(--face), transparent 22%); }
+.dropveil b { font: 400 46px/1 "Nanum Pen Script", cursive; } [data-world="sky"] .dropveil b { font: italic 400 42px/1.1 "IM Fell DW Pica", serif; }
+.dhead span { display: flex; }

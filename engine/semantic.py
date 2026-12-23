@@ -67,12 +67,14 @@ class Semantic:
 
     def status(self) -> dict:
         c = self.db.conn()
+        # asked first: if the worker finishes in between, the vector counts below already include its work
+        pending = c.execute("SELECT COUNT(*) FROM items WHERE embed_stale>0").fetchone()[0] if self.ready() else None
         ids = self.emb.ids() if self.ready() else {}
         done = {k: c.execute("SELECT COUNT(*) FROM embeddings WHERE kind=? AND model=?", (k, ids.get(k))).fetchone()[0]
                 for k in ("text", "image")}
         return {
             "models": self.ready(),
-            "pending": c.execute("SELECT COUNT(*) FROM items WHERE embed_stale>0").fetchone()[0] if self.ready() else None,
+            "pending": pending,
             "text_vectors": done["text"], "image_vectors": done["image"],
             "items": c.execute("SELECT COUNT(*) FROM items").fetchone()[0],
         }
@@ -89,7 +91,7 @@ class Semantic:
         if GENERIC_TITLE.match(title) and not any(p and p.strip() for p in body):
             title = ""
         text = ". ".join(p.strip() for p in [title, *body] if p and p.strip())
-        asset = c.execute("SELECT thumb, sha256 FROM assets WHERE item_id=? ORDER BY position, id LIMIT 1", (item_id,)).fetchone()
+        asset = c.execute("SELECT thumb, sha256 FROM assets WHERE item_id=? AND gen=0 ORDER BY position, id LIMIT 1", (item_id,)).fetchone()
         return text, asset
 
     def sync(self, limit: int = 16) -> int:

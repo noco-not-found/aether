@@ -118,6 +118,20 @@ class Api:
         for w in list(webview.windows):
             w.destroy()
 
+    def file_path(self, name: str):
+        """Where a file just dropped into the window is on this PC, so big ones can be linked instead of
+        copied. ui/files.js hands the file to WebView2 first, which reports its real path to pywebview."""
+        from urllib.parse import unquote
+
+        from webview.dom import _dnd_state
+        for _ in range(60):
+            for entry in list(_dnd_state["paths"]):
+                if unquote(entry[0]) == name or entry[0] == name:
+                    _dnd_state["paths"].remove(entry)
+                    return entry[1]
+            time.sleep(0.05)
+        return None
+
 
 def focus_existing() -> None:
     if sys.platform != "win32":
@@ -184,6 +198,8 @@ def run_window() -> None:
 
     win.events.closing += remember_size
     webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
+    from webview.dom import _dnd_state
+    _dnd_state["num_listeners"] = 1              # keep the paths of dropped files (see Api.file_path)
     webview.settings["ALLOW_DOWNLOADS"] = True    # board pictures, Case Board reports (off by default)
     webview.start(when_ready, gui="edgechromium", private_mode=False, storage_path=str(paths.root / "webview"))
 

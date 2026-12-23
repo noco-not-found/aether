@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field, ValidationError
 from . import __version__, desktop, jobs, models, repo
 from . import boards as boards_mod
 from . import cases as cases_mod
+from . import files as files_mod
 from . import graph as graph_mod
 from . import igmedia
 from .cluster import Clusterer
@@ -130,6 +131,16 @@ class BulkOp(BaseModel):
     delete: bool = False
 
 
+class OwnFiles(StaticFiles):
+    """Types come from our own list: Windows lets any program redefine what .txt or .mp4 mean."""
+
+    def file_response(self, full_path, *args, **kw):
+        r = super().file_response(full_path, *args, **kw)
+        if files_mod.ext_of(str(full_path)) in files_mod.KIND and "content-type" in r.headers:
+            r.headers["content-type"] = files_mod.mime_of(str(full_path))
+        return r
+
+
 def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool = False) -> FastAPI:
     """`embedder` lets tests supply a fake one; by default the ONNX models in <data dir>/models are used.
     `background_mode` (the packaged app): when no window has talked to the engine for AWAY_AFTER seconds,
@@ -177,6 +188,7 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
         if request.url.path.startswith("/files/"):
             # file names are content hashes, so they never change
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+            response.headers["X-Content-Type-Options"] = "nosniff"   # a .txt is text, whatever is inside
         return response
 
     app.add_middleware(
@@ -566,6 +578,9 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
 
     app.include_router(public)
     api.include_router(boards_mod.router(db))
+    files_api, files_public = files_mod.router(db, paths, worker)
+    api.include_router(files_api)
+    app.include_router(files_public)
     app.include_router(api)
     # Case Board: a separate mode with its own database and files (data/cases); nothing crosses over
     case_router, app.state.cases, app.state.case_lock = cases_mod.make_router(paths.root / "cases", require_token)
@@ -573,7 +588,7 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
 
     # ------------------------------------------------------------ static / UI
     app.mount("/files/thumbs", StaticFiles(directory=paths.thumbs), name="thumbs")
-    app.mount("/files/originals", StaticFiles(directory=paths.originals), name="originals")
+    app.mount("/files/originals", OwnFiles(directory=paths.originals), name="originals")
     if UI_DIR.exists():
         app.mount("/ui", StaticFiles(directory=UI_DIR), name="ui")
 

@@ -3,7 +3,7 @@
 import os
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
 
 ROOT = Path(SPECPATH).parent
 MODELS = Path(os.environ.get("AETHER_MODELS") or Path.home() / ".aether" / "models")
@@ -19,12 +19,14 @@ for pkg in ("rapidocr", "rapidocr_onnxruntime"):         # OCR config + its smal
     except Exception:
         pass
 
+datas += collect_data_files("pypdfium2") + collect_data_files("pypdfium2_raw")
 hidden = collect_submodules("uvicorn") + collect_submodules("engine") + ["multipart", "python_multipart"]
 
 a = Analysis(
     [str(ROOT / "desktop" / "aether.py")],
     pathex=[str(ROOT)],
     datas=datas,
+    binaries=collect_dynamic_libs("pypdfium2_raw"),         # pdfium.dll
     hiddenimports=hidden,
     excludes=["tkinter", "matplotlib", "pytest", "IPython", "notebook"],
     noarchive=False,

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 from typing import Literal, Optional
+from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -49,7 +50,7 @@ def _assets(c, docs: list[dict]) -> dict:
         for a in c.execute(
             "SELECT a.id, a.item_id, a.path, a.thumb, a.w, a.h, a.color, i.title FROM assets a "
             f"JOIN items i ON i.id=a.item_id WHERE a.id IN ({','.join('?' * len(part))})", part):
-            out[a["id"]] = {"item": a["item_id"], "url": f"/files/originals/{a['path']}",
+            out[a["id"]] = {"item": a["item_id"], "url": f"/files/originals/{quote(a['path'])}",
                             "thumb": f"/files/thumbs/{a['thumb']}", "w": a["w"], "h": a["h"],
                             "color": a["color"], "title": a["title"]}
     return out

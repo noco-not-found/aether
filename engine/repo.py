@@ -5,6 +5,7 @@ import json
 import re
 import sqlite3
 import time
+from urllib.parse import quote
 from typing import Iterable, Optional
 
 MAX_TEXT = 200_000
@@ -182,9 +183,10 @@ def _card(r: sqlite3.Row) -> dict:
         "w": r["tw"], "h": r["th"], "color": r["color"],
         "embed_provider": r["embed_provider"], "tags": [],
         # first picture: "video" (poster of an online video), "gif" (loops) or a plain picture
-        "media": r["media"] if r["media"] in ("video", "gif") else ("video" if r["has_video"] else None),
-        "loop": f"/files/originals/{r['loop_path']}" if r["media"] == "gif" and r["loop_path"] else None,
-        "duration_ms": r["duration_ms"] if r["media"] == "video" else r["vid_ms"],
+        "media": r["media"] if r["media"] in ("video", "gif", "movie", "audio", "doc") else ("video" if r["has_video"] else None),
+        "loop": f"/files/originals/{quote(r['loop_path'])}" if r["media"] == "gif" and r["loop_path"] else None,
+        "duration_ms": r["duration_ms"] if r["media"] in ("video", "movie", "audio") else r["vid_ms"],
+        "ext": r["file_name"].rsplit(".", 1)[-1].lower() if r["file_name"] else None,
     }
 
 
@@ -247,7 +249,7 @@ def list_items(c: sqlite3.Connection, *, q=None, tags=(), source=None, type_=Non
     rows = c.execute(
         "SELECT i.id, i.title, i.source, i.type, i.author, i.original_url, i.created_at, "
 "i.embed_provider, substr(i.text, 1, 240) AS snippet, a.thumb, a.tw, a.th, a.color, "
-        "a.kind AS media, a.loop_path, a.duration_ms, "
+        "a.kind AS media, a.loop_path, a.duration_ms, a.file_name, "
         # a post can hold photos and a video: the card shows the first picture but says it has a video
         "(SELECT duration_ms FROM assets v WHERE v.item_id=i.id AND v.kind='video' ORDER BY position, id LIMIT 1) AS vid_ms, "
         "EXISTS(SELECT 1 FROM assets v WHERE v.item_id=i.id AND v.kind='video') AS has_video "
@@ -274,13 +276,15 @@ def get_item(c: sqlite3.Connection, item_id: int) -> Optional[dict]:
     r = c.execute("SELECT * FROM items WHERE id=?", (item_id,)).fetchone()
     if not r:
         return None
+    from . import files
     assets = [
         {
             "id": a["id"], "kind": a["kind"], "w": a["w"], "h": a["h"], "color": a["color"],
-            "url": f"/files/originals/{a['path']}", "thumb": f"/files/thumbs/{a['thumb']}",
+            "url": f"/files/originals/{quote(a['path'])}", "thumb": f"/files/thumbs/{a['thumb']}",
             "ocr_text": a["ocr_text"], "src_url": a["src_url"],
             "media_url": a["media_url"], "duration_ms": a["duration_ms"],
-            "loop": f"/files/originals/{a['loop_path']}" if a["loop_path"] else None,
+            "loop": f"/files/originals/{quote(a['loop_path'])}" if a["loop_path"] else None,
+            "file": files.describe(a),
         }
         for a in c.execute("SELECT * FROM assets WHERE item_id=? ORDER BY position, id", (item_id,))
     ]

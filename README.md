@@ -183,6 +183,18 @@ topic, placed where the topic map put it and then relaxed by a force layout.
 | Without models | Only tag links are drawn; the info line says so. |
 | Cost | The layout tick is O(n) (repulsion uses a grid): ~7 ms per tick at 3,000 nodes in the unit test, and it stops by itself when settled, so an idle graph uses no CPU. Up to 3,000 items are drawn; beyond that the info line says it is showing the first 3,000. |
 
+## Your own files
+
+Drop files (or folders) anywhere in the library or on a board, paste with Ctrl+V, or click **Add files**.
+
+| Kind | Types | What Aether does |
+|---|---|---|
+| Pictures | PNG, JPG, WebP, GIF, BMP, TIFF, AVIF | Text in them is read by OCR, and they are found by meaning. GIFs keep moving. |
+| Video, audio | MP4, MOV, WebM, MKV, MP3, WAV, M4A, OGG, FLAC, AAC | Plays inside Aether. The cover is a real frame, or a drawing of the sound. |
+| Documents | PDF, Word, PowerPoint, Excel, ODT, text, Markdown, CSV | The text inside is searchable (not in old .doc, .ppt, .xls). PDFs open right in the window. |
+
+**Space is not wasted.** Files up to 100 MB are copied; bigger ones are linked where they are (drop them in the Aether window: a browser tab can't see paths). Files are recognised by content, so the same file is never stored twice, not even if the picture was first saved from the web. If a linked file moves, drop it in again to reconnect it. Deleting a save never deletes a linked original. File types that can run code are refused (`engine/files.py`).
+
 ## Boards
 
 Open **Boards** (or press B) to put your saves where you want them.
@@ -275,7 +287,7 @@ YouTube uses the privacy-enhanced embed. Offline, the original link is the fallb
 ## Tests
 
 ```bat
-.venv\Scripts\python -m pytest tests          :: 71 engine tests (Phase 2 ones use a fake embedder: no models needed)
+.venv\Scripts\python -m pytest tests          :: 76 engine tests (Phase 2 ones use a fake embedder: no models needed)
 cd tests\js && npm install && npm test        :: 34 JS tests (extractors + graph layout)
 .venv\Scripts\python tests\seed.py http://127.0.0.1:47821 <token> 3000    :: load test
 ```

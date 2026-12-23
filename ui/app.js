@@ -185,10 +185,13 @@ function makeCard(it, L) {
   const loop = it.media === "gif" && it.loop
     ? `<video class="loop" src="${esc(it.loop)}" poster="${esc(it.thumb)}" muted loop playsinline preload="metadata" ${calm() ? "" : "autoplay"} draggable="false"></video>`
     : "";
+  const gifFile = loop && /\.gif$/i.test(it.loop) ? `<img src="${esc(calm() ? it.thumb : it.loop)}" alt="" decoding="async" draggable="false">` : "";   // your own GIF files play as they are
   const media = it.thumb
-    ? `<div class="thumb" style="height:${L.imgH}px;background:${esc(it.color || "#222")}">${loop || `<img src="${esc(it.thumb)}" alt="" decoding="async" draggable="false">`}`
+    ? `<div class="thumb" style="height:${L.imgH}px;background:${esc(it.color || "#222")}">${gifFile || loop || `<img src="${esc(it.thumb)}" alt="" decoding="async" draggable="false">`}`
     : `<div class="thumb" style="height:${TEXT_H}px"><div class="textcard">${esc(it.snippet || it.title || it.url)}</div>`;
   const mark = it.media === "gif" ? '<span class="play gif">GIF</span>'
+    : it.media === "audio" ? `<span class="play wide" title="Audio">♪${it.duration_ms ? ` ${fmtDur(it.duration_ms)}` : ""}</span>`
+    : it.media === "doc" ? `<span class="play gif">${esc((it.ext || "file").toUpperCase())}</span>`
     : it.type === "video" || it.media === "video"
       ? `<span class="play${it.duration_ms ? " wide" : ""}" title="Video${it.media === "video" ? ": plays online" : ""}">▶${it.duration_ms ? ` ${fmtDur(it.duration_ms)}` : ""}</span>` : "";
   const when = new Date(it.created_at * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -833,6 +836,24 @@ async function loadGraph() {
 syncGraphControls();
 renderPresets();
 
+// ------------------------------------------------------------- your own files
+async function addFiles(files, { pasted } = {}) {
+  const many = files.length > 1;
+  const res = await AetherFiles.add(files, { pasted, start: (i, n) => toast(many ? `Adding ${i + 1} of ${n}` : "Adding the file", { ms: 600000 }) });
+  await Promise.all([loadView(), loadFacets()]);
+  const ok = res.filter((r) => r.id), one = ok.length === 1 ? ok[0].id : null;
+  toast(AetherFiles.told(res), { ms: res.some((r) => r.error) ? 9000 : 5000, action: one ? "Show it" : undefined, onAction: () => openDetail(one) });
+  if (state.openId && ok.some((r) => r.id === state.openId)) openDetail(state.openId);
+}
+AetherFiles.listen({ onFiles: addFiles });
+$("addBtn").onclick = async () => { const f = await AetherFiles.pick(); if (f.length) addFiles(f); };
+async function storageInfo() {
+  let s; try { s = await api("/storage"); } catch { return; }
+  const z = AetherFiles.size, n = (k, w) => `${k} ${w}${k === 1 ? "" : "s"}`;
+  $("storageInfo").textContent = `Your library uses ${z(s.total)}. ${s.copied ? `${n(s.copied, "file")} copied (${z(s.copied_bytes)}). ` : ""}${s.linked ? `${n(s.linked, "big file")} linked, which saved ${z(s.linked_bytes)}. ` : ""}Files up to 100 MB are copied, bigger ones are linked where they are, and the same file is never stored twice.`;
+}
+new MutationObserver(() => { if ($("setup").open) storageInfo(); }).observe($("setup"), { attributes: true, attributeFilter: ["open"] });
+
 // ---------------------------------------------------------------- detail
 function embedHTML(emb, url) {
   if (!emb) return "";
@@ -867,22 +888,25 @@ async function openDetail(id) {
   try { it = await api("/items/" + id); } catch { d.innerHTML = "<p>Couldn't load this item.</p>"; return; }
   if (state.openId !== id) return;
   const when = new Date(it.created_at * 1000).toLocaleString();
-  const hasEmbed = !!it.embed;
+  const hasEmbed = !!it.embed, own = it.source === "file" ? it.assets[0]?.file : null;
   d.innerHTML = `
     <div class="bar">
       <span class="muted">${esc(it.source)} · ${esc(it.type)} · ${esc(when)}</span>
       <button class="ghost" id="dClose" title="Close (Esc)">Close</button>
     </div>
-    <h2><a class="titlelink" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">${esc(it.title || it.url)}</a></h2>
+    <h2>${own ? esc(it.title) : `<a class="titlelink" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">${esc(it.title || it.url)}</a>`}</h2>
     ${it.author ? `<div class="muted">${esc(it.author)}</div>` : ""}
     <div class="row">
-      <a href="${esc(it.url)}" target="_blank" rel="noopener noreferrer"><button>Open original ↗</button></a>
+      ${!own ? `<a href="${esc(it.url)}" target="_blank" rel="noopener noreferrer"><button>Open original ↗</button></a>`
+        : own.missing ? "" : `<button data-fopen="file" title="Open it in its usual app">Open file</button><button class="ghost" data-fopen="folder">Show in folder</button>`}
       ${hasEmbed ? `<button class="ghost" id="dPlay">${{ x: "Show X post", instagram: "Show Instagram post" }[it.embed.provider] || "▶ Play in app"}</button>` : ""}
       ${state.view === "graph" ? '<button class="ghost" id="dFocus" title="Show only this item and what is linked to it">Focus in graph</button>' : ""}
       ${it.assets.length ? `<button class="ghost" id="dBoard" aria-expanded="false">Add to board</button>` : ""}
       <button class="danger" id="dDelete">Delete</button>
     </div>
     <div id="dBoards" class="row" hidden></div>
+    ${own ? `<p class="muted small">${esc(own.name)}, ${AetherFiles.size(own.size)}, ${own.linked ? "linked, not copied" : "copied into your library"}</p>` : ""}
+    ${own?.missing ? `<p class="fmissing"><b>This file was moved or deleted.</b> Find it on your PC and drop it here to reconnect it.</p>` : ""}
     <div class="embed" id="dEmbed"></div>
     ${it.assets.map((a, i) => `${assetHTML(a, i)}
         ${a.ocr_text ? `<div class="ocr"><b>Text in image:</b> ${esc(a.ocr_text.slice(0, 400))}</div>` : ""}`).join("")}
@@ -961,6 +985,13 @@ async function openDetail(id) {
     refresh();
   };
   d.querySelectorAll("[data-vplay]").forEach((b) => b.onclick = () => playVideo(b, it.assets[Number(b.dataset.vplay)], it.url));
+  d.querySelectorAll("[data-fopen]").forEach((b) => b.onclick = async () => {
+    try { await api(`/assets/${it.assets[0].id}/open`, { method: "POST", body: { folder: b.dataset.fopen === "folder" } }); }
+    catch (e) { toast(e.status === 410 ? "The file was moved or deleted." : "Couldn't open it."); }
+  });
+  if (d.querySelector("[data-fread]")) d.querySelector("[data-fread]").onclick = (e) => {
+    const f = document.createElement("iframe"); f.className = "pdf"; f.src = own.url; f.title = own.name; e.target.closest(".fdoc").replaceChildren(f);
+  };
   if ($("dBoard")) $("dBoard").onclick = async () => {
     const box = $("dBoards");
     if (!box.hidden) { box.hidden = true; $("dBoard").setAttribute("aria-expanded", "false"); return; }
@@ -979,7 +1010,14 @@ async function openDetail(id) {
 // One picture in the item window: a plain picture, a GIF that loops, or the poster of an online video.
 function assetHTML(a, i) {
   const ratio = `aspect-ratio:${a.w}/${a.h}`;
-  if (a.kind === "gif" && a.loop)
+  const f = a.file;
+  if (f && !f.missing) {
+    if (a.kind === "movie") return `<video class="hero" src="${esc(f.url)}" poster="${esc(a.url)}" controls playsinline preload="metadata" style="${ratio}"></video>`;
+    if (a.kind === "audio") return `<img class="hero" src="${esc(a.url)}" alt="" style="${ratio}"><audio class="haudio" src="${esc(f.url)}" controls preload="metadata"></audio>`;
+    if (a.kind === "gif") return `<img class="hero" src="${esc(calm() ? a.url : a.loop)}" alt="" style="${ratio}">`;
+    if (f.ext === "pdf") return `<div class="fdoc"><img class="hero" src="${esc(a.url)}" alt="First page" style="${ratio}"><button data-fread>Read it here</button></div>`;
+  }
+  if (a.kind === "gif" && a.loop && !f)
     return `<video class="hero" src="${esc(a.loop)}" poster="${esc(a.url)}" muted loop playsinline ${calm() ? "controls" : "autoplay"} style="${ratio}"></video>`;
   if (a.kind === "video" && a.media_url)
     return `<button class="vposter" data-vplay="${i}" style="${ratio}" title="Play (streams from ${videoSite(a)}, needs internet)">

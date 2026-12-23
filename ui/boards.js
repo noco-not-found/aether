@@ -304,6 +304,13 @@ async function openRoom(id) {
     }
     commit(); await pics.ready([a.id]); chipsDirty = true; draw();
   }
+  async function bring(files, { x, y, pasted } = {}) { // files from this PC: saved in the library, then placed here
+    toast(files.length > 1 ? `Adding ${files.length} files` : "Adding the file"); let n = 0;
+    const res = await AetherFiles.add(files, { pasted, each: async (r) => { if (!r.id) return; if (x == null) await put({ id: r.id }); else await put({ id: r.id }, x + (n % 4) * 46, y + Math.floor(n / 4) * 60 + (n % 4) * 26); n++; } });
+    toast(AetherFiles.told(res)); if (!$("drawer").hidden && !like) reload();
+  }
+  AetherFiles.listen({ label: "Drop to add to this board", onFiles: bring });
+  $("dAdd").onclick = async () => { const f = await AetherFiles.pick(); if (f.length) bring(f); };
   function slide(list) { // a post with several pictures: which one?
     return new Promise((res) => { const old = [...$("dList").childNodes], note = $("dNote").textContent, tok = loading; const back = (v) => { if (tok === loading) { $("dList").replaceChildren(...old); $("dNote").textContent = note; } res(v); };
       if ($("drawer").hidden) return res(list[0]); $("dNote").innerHTML = 'This save has several pictures. Pick one, or <button class="btn" id="dBack">go back</button>'; $("dBack").onclick = () => back(null);

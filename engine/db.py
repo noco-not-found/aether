@@ -5,7 +5,7 @@ import sqlite3
 import threading
 from contextlib import contextmanager
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS items (
@@ -30,7 +30,7 @@ CREATE INDEX IF NOT EXISTS idx_items_source  ON items(source);
 CREATE TABLE IF NOT EXISTS assets (
   id        INTEGER PRIMARY KEY,
   item_id   INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
-  kind      TEXT NOT NULL DEFAULT 'image',   -- image, screenshot, video (poster of an online video), gif
+  kind      TEXT NOT NULL DEFAULT 'image',   -- image, screenshot, video (poster of an online video), gif; own files: movie, audio, doc
   path      TEXT NOT NULL,                   -- relative to storage/originals
   thumb     TEXT NOT NULL,                   -- file name in storage/thumbs
   w INTEGER, h INTEGER,                      -- original size
@@ -44,6 +44,11 @@ CREATE TABLE IF NOT EXISTS assets (
   media_url   TEXT,                          -- video: where it streams from (never downloaded); Instagram: instagram:<code>:<slide>
   loop_path   TEXT,                          -- gif: the small looping MP4, relative to storage/originals
   duration_ms INTEGER,                       -- video length, for the card badge
+  file_path   TEXT,                          -- your own file: the copy, relative to storage/originals
+  link_path   TEXT,                          -- your own big file: where it is on this PC (not copied)
+  file_name   TEXT,
+  file_size   INTEGER,
+  gen         INTEGER NOT NULL DEFAULT 0,    -- 1: the picture is a painted cover, not what the file looks like
   UNIQUE(item_id, sha256)
 );
 CREATE INDEX IF NOT EXISTS idx_assets_item ON assets(item_id, position);
@@ -186,7 +191,10 @@ class DB:
             c.execute("ALTER TABLE items ADD COLUMN embed_stale INTEGER NOT NULL DEFAULT 1")
         if not has("embeddings", "src_hash"):
             c.execute("ALTER TABLE embeddings ADD COLUMN src_hash TEXT")
-        for col, typ in (("media_url", "TEXT"), ("loop_path", "TEXT"), ("duration_ms", "INTEGER")):
+        for col, typ in (("media_url", "TEXT"), ("loop_path", "TEXT"), ("duration_ms", "INTEGER"),
+                         # 1.2.0: your own files
+                         ("file_path", "TEXT"), ("link_path", "TEXT"), ("file_name", "TEXT"), ("file_size", "INTEGER"),
+                         ("gen", "INTEGER NOT NULL DEFAULT 0")):
             if not has("assets", col):  # 1.0.4: X videos (stream link) and GIFs (looping file)
                 c.execute(f"ALTER TABLE assets ADD COLUMN {col} {typ}")
         # the job loop asks "anything to embed?" before every job: answer it without scanning every item

@@ -22,6 +22,7 @@
     <button id="meaningBtn" class="ghost toggle" aria-pressed="false" title="Search by meaning: finds pictures and texts about the idea, not just the words (M)">Meaning</button>
     <div id="count" class="muted"></div>
     <button id="themeBtn" class="ghost" title="Theme: follow Windows, light or dark (T)"></button>
+    <button id="addBtn" class="ghost" title="Add files from this PC. You can also drop them anywhere or paste with Ctrl+V">Add files</button>
     <button id="refreshBtn" class="ghost" title="Reload the library (R)"><span class="ico" aria-hidden="true">&#8635;</span><span id="refreshLabel">Refresh</span></button>
     <button id="setupBtn" class="ghost" title="Extension setup">Extension setup</button>
     <button id="boardsBtn" class="ghost" title="Boards: put your saves on moodboards and your North Star (B)">Boards</button>
@@ -154,6 +155,8 @@
       (e.g. <code>#nsfw</code>) to see them. Searching another tag they have doesn't show them.</p>
     <div id="hiddenTags" class="chips"></div>
     <form id="hiddenForm" class="tokenrow"><input id="hiddenIn" list="taglist" placeholder="Add a tag to hide" maxlength="60" autocomplete="off"><button>Hide</button></form>
+    <h3>Your files</h3>
+    <p id="storageInfo" class="muted small">Files up to 100 MB are copied into the library. Bigger ones are linked where they are.</p>
     <div id="appOpts" hidden>
       <h3>Aether app</h3>
       <label class="grow"><input type="checkbox" id="optLogin"> Keep saving in the background and start with Windows</label>
@@ -167,6 +170,7 @@
 
   <script src="/ui/graphsim.js"></script>
   <script src="/ui/graph.js"></script>
+  <script src="/ui/files.js"></script>
   <script src="/ui/app.js"></script>
 </body>
 </html>

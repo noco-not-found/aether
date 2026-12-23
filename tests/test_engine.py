@@ -450,3 +450,116 @@ def test_boards_reject_bad_input_and_need_the_token(client):
     assert client.get("/api/boards", headers={"X-Aether-Token": "nope"}).status_code == 401
     page = client.get("/boards/99")
     assert page.status_code == 200 and "__AETHER_TOKEN__" not in page.text and page.headers["content-security-policy"] == "frame-ancestors 'none'"
+
+
+# -------------------------------------------------------------- your own files
+def add(client, name, data, **form):
+    return client.post("/api/files", files={"file": (name, data, "application/octet-stream")}, data=form)
+
+
+def tiny_pdf(text="Notes about lanterns"):
+    s = f"BT /F1 24 Tf 40 700 Td ({text}) Tj ET".encode()
+    objs = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+            b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>",
+            b"<</Length %d>>stream\n%s\nendstream" % (len(s), s), b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"]
+    out, at = b"%PDF-1.4\n", []
+    for i, o in enumerate(objs, 1):
+        at.append(len(out))
+        out += b"%d 0 obj" % i + o + b"endobj\n"
+    x = len(out)
+    out += b"xref\n0 6\n0000000000 65535 f \n" + b"".join(b"%010d 00000 n \n" % a for a in at)
+    return out + b"trailer<</Size 6/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % x
+
+
+def test_own_picture_is_copied_once(client):
+    data = png((12, 90, 200))
+    r = add(client, "My study #2.png", data).json()
+    assert not r["duplicate"] and not r["needs_cover"]
+    it = client.get(f"/api/items/{r['id']}").json()
+    a = it["assets"][0]
+    assert (it["source"], it["type"], it["title"], a["kind"], a["file"]["name"]) == ("file", "image", "My study #2", "image", "My study #2.png")
+    assert client.get(a["url"]).content == data and a["url"] == a["file"]["url"]          # one copy serves as picture and file
+    # same content under another name, and a picture already saved from the web: nothing new is stored
+    assert add(client, "copy.png", data).json() == {**r, "duplicate": True}
+    web = capture(client, url="https://example.com/w").json()["id"]
+    sha_src = client.get(f"/api/items/{web}").json()["assets"][0]["url"]
+    assert add(client, "again.png", client.get(sha_src).content).json()["id"] == web
+    s = client.get("/api/storage").json()
+    assert (s["copied"], s["copied_bytes"], s["linked"]) == (1, len(data), 0)
+    root = client.app.state.paths
+    assert not list((root.root / "incoming").iterdir())
+    client.delete(f"/api/items/{r['id']}")
+    assert not (root.originals / str(r["id"])).exists() and client.get(a["url"]).status_code == 404
+
+
+def test_documents_are_searchable_inside(client):
+    import zipfile
+    pdf = add(client, "Lantern notes.pdf", tiny_pdf()).json()
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        z.writestr("word/document.xml", '<w:document xmlns:w="w"><w:p><w:r><w:t>Quokka </w:t><w:t>husbandry</w:t></w:r></w:p></w:document>')
+    doc = add(client, "essay.docx", b.getvalue()).json()
+    txt = add(client, "plan.md", "# Plan\r\nbuy ultramarine \u2606".encode()).json()
+    bad = add(client, "broken.pdf", b"%PDF-1.4 nope").json()
+    find = lambda q: [i["id"] for i in client.get("/api/items", params={"q": q}).json()["items"]]
+    assert find("lanterns") == [pdf["id"]] and find("quokka husbandry") == [doc["id"]] and find("ultramarine") == [txt["id"]]
+    assert find("broken") == [bad["id"]]
+    card = client.get("/api/items", params={"q": "lanterns"}).json()["items"][0]
+    assert (card["media"], card["ext"], card["type"]) == ("doc", "pdf", "document") and card["h"] > card["w"]
+    f = client.get(f"/api/items/{pdf['id']}").json()["assets"][0]["file"]
+    assert client.get(f["url"]).headers["content-type"] == "application/pdf"
+    r = client.get(client.get(f"/api/items/{txt['id']}").json()["assets"][0]["file"]["url"])
+    assert r.headers["content-type"].startswith("text/plain") and r.headers["x-content-type-options"] == "nosniff"
+
+
+def test_video_gets_its_cover_from_the_window_and_can_be_seeked(client):
+    data = bytes(range(256)) * 40
+    r = add(client, "clip.mp4", data).json()
+    assert r["needs_cover"] and r["kind"] == "movie"
+    up = client.post(f"/api/assets/{r['asset_id']}/cover", files={"image": ("c.webp", png((200, 40, 40)), "image/png")}, data={"duration_ms": "61000"})
+    assert up.status_code == 200
+    a = client.get(f"/api/items/{r['id']}").json()["assets"][0]
+    assert a["duration_ms"] == 61000 and not a["file"]["cover"] and client.get(a["url"]).status_code == 200
+    part = client.get(a["file"]["url"], headers={"Range": "bytes=10-19"})
+    assert part.status_code == 206 and part.content == data[10:20] and part.headers["content-type"] == "video/mp4"
+    card = client.get("/api/items").json()["items"][0]
+    assert card["media"] == "movie" and card["duration_ms"] == 61000
+    assert client.post(f"/api/assets/{r['asset_id'] + 50}/cover", data={"duration_ms": "1"}).status_code == 404
+
+
+def test_big_files_are_linked_not_copied(client, tmp_path, monkeypatch):
+    from engine import files
+    monkeypatch.setattr(files, "COPY_LIMIT", 1000)
+    big = tmp_path / "Long talk.mp4"
+    big.write_bytes(b"v" * 5000)
+    assert add(client, "Long talk.mp4", b"v" * 5000).status_code == 413
+    link = lambda p: client.post("/api/files/link", json={"path": str(p)})
+    r = link(big).json()
+    f = client.get(f"/api/items/{r['id']}").json()["assets"][0]["file"]
+    assert f["linked"] and not f["missing"] and client.get(f["url"], headers={"Range": "bytes=0-3"}).content == b"vvvv"
+    assert client.get(f["url"].replace(f["url"].split("/")[4], "0" * 24)).status_code == 404       # the link can't be guessed
+    s = client.get("/api/storage").json()
+    assert (s["copied"], s["linked"], s["linked_bytes"]) == (0, 1, 5000)
+    # moved: says so, and adding it from its new place reconnects the same save
+    new = tmp_path / "talks" / "Long talk.mp4"
+    new.parent.mkdir()
+    big.rename(new)
+    assert client.get(f"/api/items/{r['id']}").json()["assets"][0]["file"]["missing"] and client.get(f["url"]).status_code == 404
+    again = link(new).json()
+    assert again["id"] == r["id"] and again["reconnected"] and not again["file"]["missing"]
+    client.delete(f"/api/items/{r['id']}")
+    assert new.exists()                                                                     # deleting a save never deletes your file
+
+
+def test_files_that_could_run_code_are_refused(client, tmp_path, monkeypatch):
+    from engine import files
+    for name in ("a.exe", "a.html", "a.svg", "a.js", "a.lnk", "a.pdf.bat", "noext"):
+        assert add(client, name, b"x").status_code == 415, name
+    assert add(client, "fake.png", b"not a picture").status_code == 415 and add(client, "empty.txt", b"").status_code == 415
+    monkeypatch.setattr(files, "COPY_LIMIT", 1)
+    p = tmp_path / "secret.key"
+    p.write_bytes(b"12345")
+    link = lambda s: client.post("/api/files/link", json={"path": s}).status_code
+    assert link(str(p)) == 415 and link("notes.txt") == 422 and link(str(tmp_path / ".." / "x.txt")) == 422 and link(str(tmp_path / "gone.txt")) == 404
+    assert client.get("/api/items").json()["total"] == 0
+    assert files.safe_name("..\\..\\win/CON.TXT") == "_CON.txt" and files.safe_name('a:b*?"<>|.PDF') == "a_b______.pdf"
