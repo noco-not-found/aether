@@ -35,42 +35,62 @@
   let host = null, timer = 0, onKey = null;
   const close = () => { clearTimeout(timer); host?.remove(); host = null; onKey = null; };
   function el(tag, props = {}, ...kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; }
-  function card(g) {
+  function card(g, title) {
     close(); host = el("div", { id: "__aether_moment" });
     const root = host.attachShadow({ mode: "open" });
     const css = el("style"); css.textContent = `:host{all:initial;position:fixed;z-index:2147483647;right:18px;bottom:18px}
       .c{width:320px;padding:12px;border-radius:12px;background:#14205c;color:#eef1ff;font:13px/1.4 system-ui,sans-serif;box-shadow:0 10px 34px rgba(0,0,0,.45)}
       .h{display:flex;gap:10px;align-items:center;font-weight:600}img{width:84px;border-radius:6px;display:block}
-      input{all:unset;box-sizing:border-box;display:block;width:100%;margin-top:8px;padding:8px 10px;border-radius:7px;background:#0c1545;color:#fff}
-      input:focus{outline:2px solid #ffd27a}input::placeholder{color:#a9b4ea}
+      input{all:unset;box-sizing:border-box}.f{display:flex;flex-wrap:wrap;gap:5px;box-sizing:border-box;width:100%;margin-top:8px;padding:6px 8px;border-radius:7px;background:#0c1545;color:#fff;cursor:text}
+      .f input{flex:1 1 90px;min-width:0;padding:2px}.f:focus-within{outline:2px solid #ffd27a}input::placeholder{color:#a9b4ea}
+      .t{display:inline-flex;align-items:center;gap:2px;max-width:100%;padding:1px 3px 1px 9px;border-radius:99px;background:#33429a;overflow-wrap:anywhere}.t button{padding:0 6px;font-weight:400}
       .r{display:flex;gap:8px;margin-top:10px;justify-content:flex-end}button{all:unset;cursor:pointer;padding:7px 14px;border-radius:7px;font-weight:600}
-      button:focus-visible{outline:2px solid #fff}.ok{background:#ffd27a;color:#14205c}.no{color:#c5cef8}.bad{color:#ffb3a1}`;
-    const say = el("span", { textContent: g.error || "Saving" }); say.setAttribute("role", "status"); if (g.error) say.className = "bad";
+      button:focus-visible{outline:2px solid #fff}.ok{background:#ffd27a;color:#14205c}.ok:disabled{opacity:.55;cursor:default}.no{color:#c5cef8}.bad{color:#ffb3a1}`;
+    const say = el("span", { textContent: title }); say.setAttribute("role", "status");
     const box = el("div", { className: "c" }, el("div", { className: "h" }, ...(g.frame ? [el("img", { src: g.frame, alt: "" })] : []), say));
     root.append(css, box); (document.fullscreenElement || document.documentElement).append(host);
-    return { root, box, say, fail: (t) => { say.textContent = t; say.className = "bad"; clearTimeout(timer); timer = setTimeout(close, 6000); } };
+    return { root, box, say, fail: (t) => { say.textContent = t; say.className = "bad"; } };
   }
 
-  async function save(g) {
-    const ui = card(g); if (g.error) { ui.fail(g.error); return; }
-    const mine = host, r = await send({ type: "moment", ...g });
-    if (host !== mine) return;
-    if (!r?.ok && !r?.queued) { ui.fail(r?.error || "Couldn't save it."); return; }
-    ui.say.textContent = r.queued ? `${clock(g.at)} is waiting: Aether isn't running` : r.duplicate ? `${clock(g.at)} was already saved` : `Saved ${clock(g.at)}`;
-    const note = el("input", { placeholder: "What is this moment? (optional)" }), tags = el("input", { placeholder: "Tags, separated by commas" });
-    note.setAttribute("aria-label", "Note"); tags.setAttribute("aria-label", "Tags");
-    const done = async () => {
-      const n = note.value.trim(), t = tags.value.split(",").map((x) => x.trim()).filter(Boolean);
-      if (!n && !t.length) return close();
-      const q = await send({ type: "moment", id: g.id, at: g.at, note: n, tags: t, again: true });
-      if (q?.ok || q?.queued) close(); else ui.fail(q?.error || "Couldn't save the note.");
+  // Nothing is saved until Save is pressed, and the card waits for that.
+  function save(g) {
+    const ui = card(g, g.error || `Moment at ${clock(g.at)}`);
+    if (g.error) { ui.say.className = "bad"; timer = setTimeout(close, 6000); return; }
+    const mine = host, info = send({ type: "moment-info" }), tags = [];
+    const note = el("input", { placeholder: "What is this moment? (optional)" }), tag = el("input", { placeholder: "Add a tag, press Enter" });
+    note.setAttribute("aria-label", "Note"); tag.setAttribute("aria-label", "Add a tag");
+    const field = el("div", { className: "f", onclick: (e) => { if (e.target === field) tag.focus(); } }, tag);
+    const draw = () => {
+      field.querySelectorAll(".t").forEach((t) => t.remove());
+      for (const t of tags) {
+        const x = el("button", { textContent: "\u00d7", onclick: () => { tags.splice(tags.indexOf(t), 1); draw(); tag.focus(); } }); x.setAttribute("aria-label", `Remove tag ${t}`);
+        tag.before(el("span", { className: "t" }, t, x));
+      }
+      tag.placeholder = tags.length ? "Another tag" : "Add a tag, press Enter";
     };
-    const ok = el("button", { className: "ok", textContent: "Add", onclick: done }), no = el("button", { className: "no", textContent: "Close", onclick: close });
-    ui.box.append(note, tags, el("div", { className: "r" }, no, ok));
-    onKey = (e) => { if (e.key === "Enter" && ui.root.activeElement?.tagName === "INPUT") { e.preventDefault(); done(); } else if (e.key === "Escape") { e.preventDefault(); close(); } };
-    // left alone, it goes away by itself; once you type, it stays
-    const arm = () => { clearTimeout(timer); timer = setTimeout(() => { if (!note.value && !tags.value) close(); }, 12000); };
-    ui.box.oninput = ui.box.onpointermove = arm; arm(); note.focus();
+    const add = () => { for (const p of tag.value.split(",")) { const t = p.trim().replace(/^#/, "").toLowerCase(); if (t && !tags.includes(t)) tags.push(t); } tag.value = ""; draw(); };
+    const ok = el("button", { className: "ok", textContent: "Save" }), no = el("button", { className: "no", textContent: "Cancel", onclick: close });
+    ok.onclick = async () => {
+      if (ok.disabled) return;
+      add();                                   // a tag typed but not entered yet still counts
+      ok.disabled = true; ui.say.className = ""; ui.say.textContent = "Saving";
+      const r = await send({ type: "moment", ...g, note: note.value.trim(), tags, info: await info });
+      if (host !== mine) return;
+      if (!r?.ok && !r?.queued) { ui.fail(r?.error || "Couldn't save it."); ok.disabled = false; return; }
+      ui.say.textContent = r.queued ? `${clock(g.at)} is waiting: Aether isn't running` : r.duplicate ? `Added to ${clock(g.at)}` : `Saved ${clock(g.at)}`;
+      for (const n of ui.box.querySelectorAll(".f, .r")) n.remove();
+      timer = setTimeout(close, r.queued ? 4000 : 1600);
+    };
+    ui.box.append(el("div", { className: "f" }, note), field, el("div", { className: "r" }, no, ok));
+    onKey = (e) => {
+      const at = ui.root.activeElement;
+      if (e.isComposing) return;               // choosing a word in a Japanese or other input method
+      if (e.key === "Enter" && at === tag) { e.preventDefault(); add(); }
+      else if (e.key === "Enter" && at === note) { e.preventDefault(); tag.focus(); }
+      else if (e.key === "Backspace" && at === tag && !tag.value && tags.length) { e.preventDefault(); tags.pop(); draw(); }
+      else if (e.key === "Escape") { e.preventDefault(); close(); }
+    };
+    note.focus();
   }
   // Letters typed in the card must not reach YouTube, where k pauses and f goes full screen.
   for (const type of ["keydown", "keyup", "keypress"]) window.addEventListener(type, (e) => {

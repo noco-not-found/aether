@@ -64,6 +64,14 @@ export async function locateInTab(tabId, args) {
   } catch { return null; }
 }
 
+// pixiv: { original_url, title, author, type, image } of the artwork a right-clicked picture belongs to, else null.
+export async function artworkInTab(tabId, src) {
+  try {
+    const [{ result } = {}] = await chrome.scripting.executeScript({ target: { tabId }, args: [src], func: (u) => window.__aetherArtwork?.(u) ?? null });
+    return result?.original_url ? result : null;
+  } catch { return null; }
+}
+
 // [bestUrl, ...fallbacks] for one image URL (full-size Wikimedia / X / Pinterest / Tumblr variants).
 export async function upgradeImage(tabId, url) {
   try {

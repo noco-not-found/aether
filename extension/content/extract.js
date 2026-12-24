@@ -13,7 +13,7 @@
 (() => {
   // Versioned so that a tab which still holds an older copy (after the extension is reloaded)
   // gets the new one instead of silently keeping the old behaviour.
-  const VERSION = 7;
+  const VERSION = 8;
   if (window.__aetherVersion === VERSION) return;
   window.__aetherVersion = VERSION;
 
@@ -57,6 +57,12 @@
     }
     if (/media\.tumblr\.com$/.test(h)) {
       return uniq([url.href.replace(/_(\d+)\.(jpg|jpeg|png|gif|webp)/i, "_1280.$2"), url.href]);
+    }
+    if (h === "i.pximg.net" && /_p\d+_(?:master|square|custom)1200\.\w+$/.test(url.pathname)) {
+      // a thumbnail names its original, except for the file type: try the common ones
+      const at = url.pathname.match(/\/img\/((?:\d+\/){6}\d+_p\d+)_/)?.[1];
+      if (at) return uniq([`https://i.pximg.net/img-original/img/${at}.png`, `https://i.pximg.net/img-original/img/${at}.jpg`,
+        `https://i.pximg.net/img-master/img/${at}_master1200.jpg`, url.href]);
     }
     return [url.href];
   }
@@ -203,6 +209,43 @@
       images: src ? [upgradeGroup(src)] : [],
     };
   }
+
+  // --------------------------------------------------------------- pixiv
+  // Everything comes from pixiv's own JSON, asked for as the page itself would (so it sees what you see when
+  // logged in). Works on artwork pages, and for a picture right-clicked anywhere on pixiv (`id` from its URL).
+  const pixivId = (u) => u?.match(/\/(\d+)_(?:p\d+|ugoira\d*)[_.]/)?.[1] || null;
+  async function pixiv(id = location.pathname.match(/\/artworks\/(\d+)/)?.[1] || new URLSearchParams(location.search).get("illust_id")) {
+    if (!/^\d+$/.test(id || "")) return null;
+    const get = async (path) => { try { const r = await fetch(`/ajax/illust/${id}${path}`); const j = await r.json(); return r.ok && !j.error ? j.body : null; } catch { return null; } };
+    const [b, pages] = await Promise.all([get(""), get("/pages")]);
+    const group = (u) => uniq([u?.original, u?.regular, u?.small]);
+    let all = (pages || []).map((p, i) => ({ group: group(p.urls), thumb: p.urls?.small || p.urls?.regular, label: `Page ${i + 1}` })).filter((c) => c.group.length);
+    if (!all.length) {               // animations and login-only works can come without links: use what the page shows
+      const shown = [...document.images].map((i) => i.currentSrc || i.src).filter((u) => pixivId(u) === id).sort((x, y) => /square|custom/.test(x) - /square|custom/.test(y))[0];
+      const here = location.pathname.includes(id) ? abs(meta("og:image")) : null, u = shown || here;
+      if (u) all = [{ group: upgradeGroup(u), thumb: u, label: "" }];
+    }
+    if (!b && !all.length) return null;
+    const doc = new DOMParser().parseFromString((b?.description || "").replace(/<br\s*\/?>/gi, "\n"), "text/html");
+    const tags = (b?.tags?.tags || []).map((t) => (t.translation?.en ? `${t.tag} (${t.translation.en})` : t.tag));
+    return {
+      original_url: `https://www.pixiv.net/artworks/${id}`,
+      type: "image",
+      title: b?.title || document.title.replace(/ - pixiv$/, ""),
+      author: b?.userName || "",
+      text: clean([doc.body.textContent, tags.length && `Tags: ${tags.join(", ")}`].filter(Boolean).join("\n\n")).slice(0, 5000),
+      images: all.slice(0, 1).map((c) => c.group),
+      candidates: all.slice(0, 60),
+    };
+  }
+  /** The artwork a right-clicked pixiv picture belongs to, with exactly that page of it. Null elsewhere. */
+  window.__aetherArtwork = async (src) => {
+    const id = onHost("pixiv.net") && /(^|\.)pximg\.net$/.test(new URL(src, location.href).hostname) ? pixivId(src) : null;
+    const r = id && (await pixiv(id));
+    if (!r) return null;
+    const n = Number(src.match(/_p(\d+)[_.]/)?.[1] || 0);
+    return { original_url: r.original_url, title: r.title, author: r.author, type: r.type, image: r.candidates[n]?.group || upgradeGroup(src) };
+  };
 
   // -------------------------------------------------------------- Tumblr
   // Only the post itself: its own description (never the page/article text, which carries the
@@ -379,6 +422,7 @@
     if (/(^|\.)pinterest\./.test(host)) return pinterest;
     if (onHost("tumblr.com")) return tumblr;
     if (onHost("wikipedia.org")) return wikipedia;
+    if (onHost("pixiv.net")) return () => pixiv();
     return null;
   }
 
@@ -387,7 +431,7 @@
   window.__aetherExtract = async () => {
     const adapter = adapterForHost();
     let r = null;
-    try { r = adapter?.() || null; } catch (e) { console.debug("[aether] adapter failed", e); }
+    try { r = (await adapter?.()) || null; } catch (e) { console.debug("[aether] adapter failed", e); }
     let viaAdapter = !!r;
     if (!r || !(r.title || r.text || r.images?.length)) { r = generic(); viaAdapter = false; }
     r.adapter = viaAdapter;       // a site adapter understood this page

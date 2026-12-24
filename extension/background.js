@@ -2,7 +2,7 @@
 // Work lives here (not in the popup) so a capture survives the popup closing mid-save.
 import { getConfig, postCapture, version } from "./api.js";
 import * as queue from "./queue.js";
-import { extractTab, upgradeImage, locateInTab } from "./extract_tab.js";
+import { extractTab, upgradeImage, locateInTab, artworkInTab } from "./extract_tab.js";
 import { mediaFor, fetchLoop } from "./xmedia.js";
 
 const MAX_IMAGES = 8;
@@ -11,6 +11,10 @@ const MAX_BYTES = 30 * 1024 * 1024;
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg?.type === "moment") {       // from content/youtube.js
     saveMoment(sender.tab, msg).then(sendResponse).catch((e) => sendResponse({ ok: false, error: String(e?.message || e) }));
+    return true;
+  }
+  if (msg?.type === "moment-info") {  // read the video when the card opens: you may have moved on by the time you save
+    extractTab(sender.tab).then(({ title, author, text, images, embed }) => sendResponse({ title, author, text, images, id: embed?.id })).catch(() => sendResponse(null));
     return true;
   }
   if (msg?.type === "grab-moment") {  // from the popup
@@ -30,6 +34,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 chrome.alarms.create("drain", { periodInMinutes: 1 });
 chrome.alarms.onAlarm.addListener((a) => a.name === "drain" && drainQueue());
 chrome.runtime.onStartup.addListener(drainQueue);
+// pixiv's image server answers only requests that say they come from pixiv, which an extension can't set on
+// fetch. This adds it to the extension's own requests (this extension as the asker): the pages you browse are untouched.
+const pixivReady = chrome.declarativeNetRequest.updateSessionRules({
+  removeRuleIds: [1],
+  addRules: [{ id: 1, action: { type: "modifyHeaders", requestHeaders: [{ header: "referer", operation: "set", value: "https://www.pixiv.net/" }] },
+    condition: { requestDomains: ["pximg.net"], initiatorDomains: [chrome.runtime.id], resourceTypes: ["xmlhttprequest", "image", "other"] } }],
+}).catch((e) => console.warn("pixiv rule", e));
+
 chrome.runtime.onInstalled.addListener(() => { setupMenus(); drainQueue(); readyOpenTabs(); });
 chrome.commands.onCommand.addListener((cmd, tab) => { if (cmd === "save-moment" && tab?.id != null) grabMoment(tab.id).catch(() => toast(tab.id, "Moments work on YouTube videos.", "bad")); });
 
@@ -43,16 +55,16 @@ async function grabMoment(tabId) {
   await momentScript(tabId);          // does nothing if it is already there
   await chrome.tabs.sendMessage(tabId, { type: "grab" });
 }
-/** One second of a video: the video itself (as always) plus the frame. `again` only adds a note and tags. */
-async function saveMoment(tab, { id, at, frame, note, tags, again }) {
+/** One second of a video: the video itself (as always, from `info`) plus the frame, note and tags of the moment. */
+async function saveMoment(tab, { id, at, frame, note, tags, info }) {
   if (!(await getConfig()).token) return { ok: false, error: "Click the Aether toolbar icon and paste your token first." };
   const meta = { original_url: `https://www.youtube.com/watch?v=${id}`, type: "video", moment_s: at, note: note || null, tags: tags || [],
     embed: { provider: "youtube", id }, asset_kinds: [], asset_srcs: [], asset_media: [], asset_durations: [], captured_at: Math.floor(Date.now() / 1000) };
   const v = await version();            // an app from before moments would file the frame as a second picture of the video
   if (v && (v[0] < 1 || (v[0] === 1 && v[1] < 4))) return { ok: false, error: "Moments need Aether 1.4 or newer. Update the app first." };
-  if (again) return send(meta, []);
-  const x = await extractTab(tab);
-  if (x.embed?.id !== id) return { ok: false, error: "The video changed. Try again." };
+  let x = info;
+  if (x?.id !== id) { x = await extractTab(tab); x.id = x.embed?.id; }
+  if (x.id !== id) return { ok: false, error: "The video changed. Try again." };
   const got = await collectFiles(tab.id, { images: x.images, type: "video", autoShot: false });
   if (frame) { got.files.push({ blob: await (await fetch(frame)).blob(), name: "frame.jpg" }); got.kinds.push("frame"); got.srcs.push(""); got.media.push(null); got.durations.push(null); }
   return send({ ...meta, title: x.title || null, author: x.author || null, text: x.text || null,
@@ -92,12 +104,14 @@ async function saveFromMenu(info, tab) {
 
   switch (String(info.menuItemId).replace(/^case-/, "aether-")) {
     case "aether-image": {
-      const group = info.srcUrl ? await upgradeImage(tab.id, info.srcUrl) : [];
+      const art = info.srcUrl ? await artworkInTab(tab.id, info.srcUrl) : null;   // pixiv, also from a feed or a profile
+      const group = art ? art.image : info.srcUrl ? await upgradeImage(tab.id, info.srcUrl) : [];
       p.images = group.length ? [group] : [];
       p.text = sel; // an image save never drags the whole article along
       p.autoShot = false;
       if (info.srcUrl) await deepLink(p, tab, { src: info.srcUrl }); // Wikipedia: link to the spot, not the page
-      if (x.known_host && !x.adapter && group.length && !toCase) {
+      if (art) Object.assign(p, { original_url: art.original_url, title: art.title, author: art.author, type: art.type, embed: null });
+      else if (x.known_host && !x.adapter && group.length && !toCase) {
         // A feed or timeline (X home, Pinterest board...): the page URL would merge every image
         // saved from it into one item, so the image becomes its own item and remembers the page.
         p.original_url = group[0];
@@ -263,7 +277,7 @@ const extFor = (type) => ({ "image/jpeg": "jpg", "image/png": "png", "image/webp
 // 1) fetch inside the page (right origin + cookies, works for signed CDN URLs)
 // 2) fall back to the service worker (host permission bypasses CORS; no page cookies)
 async function fetchImage(tabId, url) {
-  try {
+  if (!/^https:\/\/[\w.-]*\.pximg\.net\//.test(url)) try {   // pixiv never lets its own page read a picture
     const [{ result } = {}] = await chrome.scripting.executeScript({
       target: { tabId },
       args: [url, MAX_BYTES],
@@ -285,6 +299,7 @@ async function fetchImage(tabId, url) {
     if (result) return await (await fetch(result)).blob();
   } catch (_e) { /* fall through */ }
   try {
+    await pixivReady;
     const r = await fetch(url, { credentials: "omit" });
     if (!r.ok) return null;
     const b = await r.blob();

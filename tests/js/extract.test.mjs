@@ -21,8 +21,9 @@ function load(url, html) {
   return w;
 }
 const plain = (v) => JSON.parse(JSON.stringify(v)); // jsdom objects live in another realm
-async function extract(url, html, { select } = {}) {
+async function extract(url, html, { select, fetch } = {}) {
   const w = load(url, html);
+  if (fetch) w.fetch = async (u) => fetch(u);
   if (select) {
     const range = w.document.createRange();
     range.selectNodeContents(w.document.querySelector(select));
@@ -373,4 +374,17 @@ test("__aetherUpgrade: best-quality URL first, the page's own URL last", async (
   assert.equal(up("https://i.pinimg.com/236x/aa/bb/cc.jpg")[0], "https://i.pinimg.com/originals/aa/bb/cc.jpg");
   assert.match(up("https://64.media.tumblr.com/abc/tumblr_xyz_500.jpg")[0], /_1280\.jpg$/);
   assert.deepEqual(up("https://example.org/pic.png"), ["https://example.org/pic.png"]);
+});
+
+test("pixiv: the artwork's own data, every page offered, page 1 picked", async () => {
+  const urls = (n, ext) => ({ original: `https://i.pximg.net/img-original/img/2026/12/22/00/01/18/77_p${n}.${ext}`,
+    regular: `https://i.pximg.net/img-master/img/2026/12/22/00/01/18/77_p${n}_master1200.jpg` });
+  const reply = (u) => ({ ok: true, json: async () => ({ error: false, body: u.endsWith("/pages") ? [{ urls: urls(0, "png") }, { urls: urls(1, "jpg") }]
+    : { title: "Night train", userName: "Mika", description: "One<br />Two &amp; three", tags: { tags: [{ tag: "\u591c", translation: { en: "night" } }] } } }) });
+  const r = await extract("https://www.pixiv.net/en/artworks/77", "<html><head><title>x - pixiv</title></head><body></body></html>", { fetch: reply });
+  assert.equal(r.original_url, "https://www.pixiv.net/artworks/77");
+  assert.equal(r.title, "Night train"); assert.equal(r.author, "Mika"); assert.equal(r.adapter, true);
+  assert.equal(r.text, "One\nTwo & three\n\nTags: \u591c (night)");
+  assert.deepEqual(r.images, [[urls(0, "png").original, urls(0).regular]]);
+  assert.equal(r.candidates.length, 2);
 });

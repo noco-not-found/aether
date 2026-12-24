@@ -66,6 +66,7 @@ After pulling an update, reload the extension at `chrome://extensions` (new perm
 | Save with nothing selected, Wikipedia | nothing: the item is the title + link | none pre-ticked; every real picture in the article is offered |
 | Save with nothing selected, Tumblr | the post's own description only (never comments, notes or the reblog trail) | the post's photo; avatars and photos inside notes/replies are ignored |
 | Save with nothing selected, blogs | the article (Readability) | cover image pre-ticked; images inside the article offered |
+| pixiv artwork | the artist's description and the tags (with their English names) | page 1 at full size; the other pages are offered. Animations: the still picture |
 | Right-click an image | only text you had selected, never the article | that image, upgraded to full size where the site allows |
 | Right-click a selection | the selection | none |
 | Right-click a link | none (title = the link text if selected, else the URL) | none |
@@ -73,7 +74,7 @@ After pulling an update, reload the extension at `chrome://extensions` (new perm
 | YouTube moment | your note, on the moment itself | the frame on screen at that second |
 
 **Moments in YouTube videos.** Right-click the player and pick **Save 2:13 to Aether** (it sits in YouTube's own menu),
-or press **Alt+Shift+M**, or use the popup. A moment has its own frame, note and tags. In the graph a video with moments is
+or press **Alt+Shift+M**, or use the popup. A card opens for a note and tags (Enter adds a tag); **Save** saves it. A moment has its own frame, note and tags. In the graph a video with moments is
 replaced by them, chained in time order and linked to everything else by picture, words and tags; in the library it stays one
 card, and its page lists the moments (click a frame to play from there). They are rows in `items` with a `parent_id` and `at_s`.
 
