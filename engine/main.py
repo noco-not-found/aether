@@ -31,7 +31,7 @@ from . import graph as graph_mod
 from . import igmedia
 from .cluster import Clusterer
 from .config import FROZEN, Paths, bundle_dir, default_port, default_root, load_token
-from .db import DB
+from .db import DB, new_id
 from .embed import OnnxEmbedder
 from .images import process_image
 from .semantic import Semantic
@@ -314,8 +314,8 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
                     (paths.originals / str(moment_id)).mkdir(parents=True, exist_ok=True)
                     (paths.originals / rel).write_bytes(pi.data)
                     (paths.thumbs / thumb).write_bytes(pi.thumb)
-                    c.execute("INSERT INTO assets(item_id, kind, path, thumb, w, h, tw, th, color, sha256, phash, position) "
-                              "VALUES (?,'image',?,?,?,?,?,?,?,?,?,0)",
+                    c.execute("INSERT INTO assets(id, item_id, kind, path, thumb, w, h, tw, th, color, sha256, phash, position) "
+                              f"VALUES ({new_id('assets')},?,'image',?,?,?,?,?,?,?,?,?,0)",
                               (moment_id, rel, thumb, pi.w, pi.h, pi.tw, pi.th, pi.color, pi.sha256, pi.phash))
                 repo.reindex(c, moment_id)
             have = {r[0] for r in c.execute("SELECT sha256 FROM assets WHERE item_id=?", (item_id,))}
@@ -345,8 +345,8 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
                 (paths.originals / rel).write_bytes(pi.data)
                 (paths.thumbs / thumb).write_bytes(pi.thumb)
                 cur = c.execute(
-                    "INSERT INTO assets(item_id, kind, path, thumb, w, h, tw, th, color, sha256, phash, "
-                    "src_url, position, media_url, loop_path, duration_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    "INSERT INTO assets(id, item_id, kind, path, thumb, w, h, tw, th, color, sha256, phash, "
+                    f"src_url, position, media_url, loop_path, duration_ms) VALUES ({new_id('assets')},?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (item_id, kind, rel, thumb, pi.w, pi.h, pi.tw, pi.th, pi.color, pi.sha256, pi.phash, src, position,
                      e["media"], loop_rel, e["duration"]),
                 )
@@ -466,8 +466,11 @@ def create_app(root: Optional[Path] = None, embedder=None, background_mode: bool
             (paths.thumbs / t).unlink(missing_ok=True)
 
     @api.delete("/items/{item_id}")
-    def delete_item(item_id: int):
+    def delete_item(item_id: int, before: Optional[int] = None):
+        """With `before` (when you pressed Delete, for the ones with an Undo): saved again since then, so kept."""
         with db.tx() as c:
+            if before is not None and c.execute("SELECT 1 FROM items WHERE id=? AND updated_at>?", (item_id, before)).fetchone():
+                raise HTTPException(status_code=409, detail="saved again since")
             own = repo.moment_ids(c, item_id)
             thumbs = repo.delete_item(c, item_id)
         if thumbs is None:

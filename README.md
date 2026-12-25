@@ -294,7 +294,7 @@ YouTube uses the privacy-enhanced embed. Offline, the original link is the fallb
 ## Tests
 
 ```bat
-.venv\Scripts\python -m pytest tests          :: 81 engine tests (Phase 2 ones use a fake embedder: no models needed)
+.venv\Scripts\python -m pytest tests          :: 84 engine tests (Phase 2 ones use a fake embedder: no models needed)
 cd tests\js && npm install && npm test        :: 34 JS tests (extractors + graph layout)
 .venv\Scripts\python tests\seed.py http://127.0.0.1:47821 <token> 3000    :: load test
 ```

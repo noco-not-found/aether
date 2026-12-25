@@ -655,3 +655,37 @@ def test_saving_the_same_second_adds_to_it_and_deleting_cleans_up(client, tmp_pa
 
 def test_moments_are_only_for_youtube(client):
     assert capture(client, moment_s=5).status_code == 422
+
+
+# ------------------------------------------------- delete, then save again
+def test_a_deleted_id_is_never_given_out_again(client):
+    a = capture(client, url="https://e.com/a", tags=["nsfw"]).json()["id"]
+    pic = client.get(f"/api/items/{a}").json()["assets"][0]["id"]
+    client.delete(f"/api/items/{a}")
+    r = capture(client, url="https://e.com/a", tags=["nsfw"]).json()
+    assert r["id"] > a and not r["duplicate"]
+    assert client.get(f"/api/items/{r['id']}").json()["assets"][0]["id"] > pic      # a board can't mistake it for the old one
+    assert [i["id"] for i in client.get("/api/items", params={"tag": "nsfw"}).json()["items"]] == [r["id"]]
+    v = moment(client, 5)
+    client.delete(f"/api/items/{v['video_id']}")
+    assert moment(client, 5)["video_id"] > v["id"]
+
+
+def test_saving_again_during_undo_keeps_it(client):
+    a = capture(client, url="https://e.com/a").json()["id"]
+    now = client.get(f"/api/items/{a}").json()["created_at"]
+    assert client.delete(f"/api/items/{a}", params={"before": now - 60}).status_code == 409   # touched after Delete was pressed
+    assert client.get(f"/api/items/{a}").status_code == 200
+    assert client.delete(f"/api/items/{a}", params={"before": now + 60}).status_code == 200
+
+
+def test_ids_stay_unique_in_a_library_from_before(tmp_path):
+    from engine.db import DB, new_id
+    db = DB(tmp_path / "x.db"); db.init()
+    c = db.conn()
+    c.executescript("DROP TRIGGER items_last_id; DROP TRIGGER assets_last_id; DROP TABLE last_ids; PRAGMA user_version=7;")
+    add = lambda u: c.execute(f"INSERT INTO items(id, url_canonical, original_url, source, type, created_at, updated_at) VALUES ({new_id('items')},?,?,'web','page',1,1)", (u, u)).lastrowid
+    c.execute("INSERT INTO items(id, url_canonical, original_url, source, type, created_at, updated_at) VALUES (87,'o','o','web','page',1,1)")
+    db.init()
+    c.execute("DELETE FROM items WHERE id=87")
+    assert [add("a"), add("b")] == [88, 89]

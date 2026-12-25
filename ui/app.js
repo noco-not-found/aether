@@ -706,25 +706,34 @@ async function removeLink(src, dst) {
 
 // --- delete with undo: the item disappears at once and is really deleted 6 s later
 let pendingDel = null;
+const dead = new Set();   // deleted ones an open graph still holds (ids are never given out again)
 function deleteLater(id, title) {
   flushDelete();
   if (state.openId === id) closeDetail();
-  gv?.setGone([id]);
-  pendingDel = { id, t: setTimeout(flushDelete, 6000) };
+  gv?.setGone([...dead, id]);
+  pendingDel = { id, at: Math.floor(Date.now() / 1000), t: setTimeout(flushDelete, 6000) };
   toast(`Deleted \u201c${title}\u201d.`, { action: "Undo", ms: 6000, onAction: () => {
     if (!pendingDel || pendingDel.id !== id) return;
-    clearTimeout(pendingDel.t); pendingDel = null; gv?.setGone([]);
+    clearTimeout(pendingDel.t); pendingDel = null; gv?.setGone([...dead]);
   } });
 }
 async function flushDelete() {
   const p = pendingDel; if (!p) return;
   pendingDel = null; clearTimeout(p.t);
-  try { await api("/items/" + p.id, { method: "DELETE" }); } catch { /* already gone */ }
+  dead.add(p.id);
+  try { await api(`/items/${p.id}?before=${p.at}`, { method: "DELETE" }); }
+  catch (e) {
+    if (e.status !== 404) {          // 404: already gone
+      dead.delete(p.id); gv?.setGone([...dead, ...(pendingDel ? [pendingDel.id] : [])]);
+      toast(e.status === 409 ? "Kept: you saved it again." : "Couldn't delete it."); if (state.view === "graph") loadGraph(); else refresh();
+      return;
+    }
+  }
   if (state.view === "graph") { loadFacets(); state.total = Math.max(0, state.total - 1); renderChrome(); updateGInfo(); } else refresh();
 }
 // closing the window during the undo period still deletes (keepalive survives the page)
 window.addEventListener("pagehide", () => {
-  if (pendingDel) fetch("/api/items/" + pendingDel.id, { method: "DELETE", keepalive: true, headers: { "X-Aether-Token": TOKEN } });
+  if (pendingDel) fetch(`/api/items/${pendingDel.id}?before=${pendingDel.at}`, { method: "DELETE", keepalive: true, headers: { "X-Aether-Token": TOKEN } });
 });
 
 let toastT = 0;

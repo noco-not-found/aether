@@ -28,7 +28,7 @@ from pydantic import BaseModel, Field
 
 from . import jobs, repo
 from .config import Paths
-from .db import DB
+from .db import DB, new_id
 from .images import ProcessedImage, process_image
 
 log = logging.getLogger("aether.files")
@@ -348,8 +348,8 @@ def router(db: DB, paths: Paths, worker) -> tuple[APIRouter, APIRouter]:
                         pi.data if kind != "image" else _webp(Image.open(io.BytesIO(data))))
                 (paths.thumbs / thumb).write_bytes(pi.thumb)
                 cur = c.execute(
-                    "INSERT INTO assets(item_id, kind, path, thumb, w, h, tw, th, color, sha256, phash, position, loop_path, "
-                    "file_path, link_path, file_name, file_size, gen) VALUES (?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?,?,?)",
+                    "INSERT INTO assets(id, item_id, kind, path, thumb, w, h, tw, th, color, sha256, phash, position, loop_path, "
+                    f"file_path, link_path, file_name, file_size, gen) VALUES ({new_id('assets')},?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?,?,?)",
                     (item_id, asset_kind, poster_rel, thumb, pi.w, pi.h, pi.tw, pi.th, pi.color, sha, pi.phash,
                      file_rel if asset_kind == "gif" else None, file_rel, str(path) if link else None, name, size, gen))
                 # pictures, and PDFs that are only scans, are read by OCR

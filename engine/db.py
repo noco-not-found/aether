@@ -5,7 +5,16 @@ import sqlite3
 import threading
 from contextlib import contextmanager
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
+
+
+def new_id(table: str) -> str:
+    """SQL for the id of a new row in `items` or `assets`. SQLite gives a deleted newest row's id to the next
+    one, but ids are remembered outside these tables (boards, picture sizes, an open graph), so a new save
+    would be taken for the deleted one. This never gives an id twice; the triggers note the deleted ones."""
+    return (f"(SELECT 1 + MAX(COALESCE((SELECT MAX(id) FROM {table}), 0), "
+            f"COALESCE((SELECT high FROM last_ids WHERE name='{table}'), 0)))")
+
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS items (
@@ -117,6 +126,17 @@ CREATE TABLE IF NOT EXISTS links (
 CREATE INDEX IF NOT EXISTS idx_links_dst ON links(dst);
 -- Automatic links you deleted in the graph (similarity or shared-tag), so they stay gone.
 -- a < b (these links have no direction); tag = '' for similarity links.
+CREATE TABLE IF NOT EXISTS last_ids (        -- the highest id ever deleted, see new_id()
+  name TEXT PRIMARY KEY,
+  high INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS items_last_id AFTER DELETE ON items BEGIN
+  INSERT INTO last_ids(name, high) VALUES ('items', OLD.id) ON CONFLICT(name) DO UPDATE SET high=MAX(high, excluded.high);
+END;
+CREATE TRIGGER IF NOT EXISTS assets_last_id AFTER DELETE ON assets BEGIN
+  INSERT INTO last_ids(name, high) VALUES ('assets', OLD.id) ON CONFLICT(name) DO UPDATE SET high=MAX(high, excluded.high);
+END;
+
 CREATE TABLE IF NOT EXISTS prefs (           -- small library-wide settings, e.g. hidden tags
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL

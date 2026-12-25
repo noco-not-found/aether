@@ -8,6 +8,8 @@ import time
 from urllib.parse import quote
 from typing import Iterable, Optional
 
+from .db import new_id
+
 MAX_TEXT = 200_000
 
 
@@ -170,8 +172,8 @@ def create_or_update_item(c: sqlite3.Connection, *, canon: str, original_url: st
         return row["id"], False
 
     cur = c.execute(
-        "INSERT INTO items(url_canonical, original_url, source, type, author, title, text, note, "
-        "embed_provider, embed_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO items(id, url_canonical, original_url, source, type, author, title, text, note, "
+        f"embed_provider, embed_id, created_at, updated_at) VALUES ({new_id('items')},?,?,?,?,?,?,?,?,?,?,?,?)",
         (canon, original_url, source, type_, author, title, text, note,
          embed.provider if embed else None, embed.id if embed else None, created_at, now()),
     )
@@ -191,14 +193,14 @@ def save_moment(c: sqlite3.Connection, video_id: int, at_s: int, *, note, tags, 
     canon = f"{v['url_canonical']}&t={at_s}"
     row = c.execute("SELECT id, note FROM items WHERE url_canonical=?", (canon,)).fetchone()
     if row:
-        if note and note not in (row["note"] or ""):
-            c.execute("UPDATE items SET note=?, updated_at=? WHERE id=?",
-                      (f"{row['note']}\n{note}" if row["note"] else note, now(), row["id"]))
+        old = row["note"] or ""
+        c.execute("UPDATE items SET note=?, updated_at=? WHERE id=?",
+                  (f"{old}\n{note}".strip() if note and note not in old else row["note"], now(), row["id"]))
         mid = row["id"]
     else:
         mid = c.execute(
-            "INSERT INTO items(url_canonical, original_url, source, type, author, title, note, embed_provider, embed_id, "
-            "created_at, updated_at, parent_id, at_s) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO items(id, url_canonical, original_url, source, type, author, title, note, embed_provider, embed_id, "
+            f"created_at, updated_at, parent_id, at_s) VALUES ({new_id('items')},?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (canon, f"{v['original_url']}&t={at_s}s", v["source"], v["type"], v["author"],
              f"{v['title'] or 'Video'} at {clock(at_s)}", note, v["embed_provider"], v["embed_id"], created_at, now(),
              video_id, at_s)).lastrowid
